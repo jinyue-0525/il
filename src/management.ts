@@ -7,11 +7,12 @@ import { powershell, removeLauncher, updateUserPath } from './windows.js'
 import { Method, entrypoint, formula, linkedTo, localBin, method, packageInfo, pkg, releaseLauncher,
   releaseRoot, root, skills, skillFile, skillSource, versionFile, versionId } from './distribution.js'
 import { Cmd, State, type Result } from './modules/code/contracts.js'
-import { javaVersion, runtimeJdk } from './modules/code/providers/build.js'
-import { Binaries, InstallPath, jdtHome, jdtMinimum, managedJdk, Releases } from './modules/code/providers/jvm-config.js'
+import { Binaries, InstallPath, jdtHome, managedJdk } from './modules/code/providers/jvm-config.js'
+import { messages } from './messages.js'
+import { store } from './modules/code/packages/storage.js'
 import { install } from './install.js'
 
-export const Management = { doctor: 'doctor', update: 'update', uninstall: 'uninstall' } as const
+export const Management = { servers: 'servers', install: 'install', registry: 'registry', doctor: 'doctor', update: 'update', uninstall: 'uninstall' } as const
 export type Management = typeof Management[keyof typeof Management]
 export interface Check { name: string, ok: boolean, detail: string }
 export interface ManagementResult {
@@ -19,8 +20,16 @@ export interface ManagementResult {
   method: Method
   version: string
   checks?: Check[]
+  servers?: ServerInfo[]
+  packages?: string[]
 }
 
+interface ServerInfo {
+  id: string
+  version: string
+  path: string
+  pids: number[]
+}
 const npmPrefix = resolve(root, windows ? '../../..' : '../../../..')
 const npm = windows ? process.execPath : 'npm'
 const npmArgs = windows ? [join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')] : []
@@ -32,26 +41,63 @@ export function activate() {
 }
 
 function doctor(): Check[] {
-  const java = runtimeJdk()
-  const version = existsSync(join(java, 'release')) ? javaVersion(java) : ''
   const git = spawnSync('git', ['--version'], { encoding: 'utf8' })
   const [major, minor] = process.versions.node.split('.').map(Number)
   return [
     { name: platformName, ok: macOS || windows && process.arch === 'x64', detail: process.arch },
     { name: 'Node.js', ok: major > nodeMinimum[0] || major === nodeMinimum[0] && minor >= nodeMinimum[1], detail: process.version },
     { name: 'Git', ok: git.status === 0, detail: git.stdout?.trim() || 'git' },
-    { name: 'JDK', ok: Number.parseInt(version) >= jdtMinimum && existsSync(join(java, Binaries.java)), detail: [version, java].join(' ') },
-    { name: 'JDT LS', ok: existsSync(Binaries.jdt), detail: Releases.jdt },
-    { name: 'Lombok', ok: existsSync(Binaries.lombok), detail: Releases.lombok },
-    { name: 'kotlin-analyzer', ok: existsSync(Binaries.kotlin), detail: Releases.kotlin },
     ...skills.map(path => ({ name: 'Skill', ok: linkedTo(path, skillSource) && existsSync(join(path, skillFile)), detail: path }))
   ]
 }
 
-export async function manage(command: Management): Promise<ManagementResult> {
+export async function manage(command: Management, target?: string): Promise<ManagementResult> {
   const channel = method()
   const report = { command, method: channel, version: pkg.version }
-  if (command === Management.doctor) return { ...report, checks: doctor() }
+  if (command === Management.registry) {
+    if (target !== Management.update) throw new Error(messages.packageUsage)
+    const { updateRegistry } = await import('./modules/code/packages/index.js')
+    return { ...report, packages: await updateRegistry() }
+  }
+  if (command === Management.install && !target) throw new Error(messages.packageUsage)
+  if (command === Management.doctor || command === Management.servers || command === Management.install || target) {
+    const { servers, workspaceRoot } = await import('./modules/code/projects.js')
+    const { installation, installServer, removeServer } = await import('./modules/code/provision.js')
+    if (command === Management.doctor) {
+      const { discover } = await import('./modules/code/routing.js')
+      const cwd = process.cwd()
+      const checks = doctor()
+      const root = workspaceRoot(cwd)
+      if (root !== process.env.HOME && root !== process.env.USERPROFILE && dirname(root) !== root) {
+        const found = await discover(root, cwd)
+        if (!found.data) throw new Error(found.problems?.[0]?.message)
+        for (const server of servers.filter(s => found.data?.projects.some(p => p.server === s.id))) {
+          const pkg = installation(server)
+          const detail = pkg ? pkg.version + ' ' + pkg.path : server.autoInstall ? messages.automatic : messages.manual
+          checks.push({ name: server.id, ok: Boolean(pkg || server.autoInstall), detail })
+        }
+      }
+      return { ...report, checks }
+    }
+    const replies = await Promise.all(sockets().map(path => invoke<Result>('', { command: Cmd.status, input: {} }, false, path)))
+    const live = replies.flatMap(r => r?.command === Cmd.status ? r.data?.services ?? [] : [])
+    if (command === Management.servers) {
+      return { ...report, servers: servers.flatMap(server => {
+        const pkg = installation(server)
+        const pids = live.flatMap(s => s.id === server.id && s.pid ? [s.pid] : [])
+        return pkg ? [{ id: server.id, version: pkg.version, path: pkg.path, pids }] : []
+      }) }
+    }
+    const server = servers.find(s => s.id === target)
+    if (!server) throw new Error(messages.disabled + ' ' + target)
+    if (command === Management.uninstall) {
+      if (live.some(s => s.id === server.id)) throw new Error(messages.running + ' ' + target)
+      await removeServer(server)
+      return { ...report, packages: [server.id] }
+    }
+    const pkg = await installServer(server, command === Management.update)
+    return { ...report, packages: [server.id + '@' + pkg.version] }
+  }
 
   const stop = { command: Cmd.stop, input: {} }
   const stopped = await Promise.all(sockets().map(path => invoke<Result>('', stop, false, path)))
@@ -108,7 +154,7 @@ export async function manage(command: Management): Promise<ManagementResult> {
           break
       }
       if (active) {
-        for (const path of [jdtHome, Binaries.lombok, dirname(Binaries.kotlin), managedJdk, versionFile]) {
+        for (const path of [store, jdtHome, Binaries.lombok, dirname(Binaries.kotlin), managedJdk, versionFile]) {
           rmSync(path, { recursive: true, force: true })
         }
       }

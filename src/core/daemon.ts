@@ -21,10 +21,11 @@ export function serve<I>(handle: (request: I, context: RequestContext) => Promis
       req.setEncoding('utf8')
       let input = ''
       for await (const data of req) input += data
-      const result = await handle(JSON.parse(input), { workspace, signal: task.signal })
+      const progress = (message: string) => res.write(JSON.stringify({ message }) + '\n')
+      const result = await handle(JSON.parse(input), { workspace, signal: task.signal, progress })
       res.end(JSON.stringify(result))
     } catch (e) {
-      res.writeHead(constants.HTTP_STATUS_INTERNAL_SERVER_ERROR)
+      if (!res.headersSent) res.writeHead(constants.HTTP_STATUS_INTERNAL_SERVER_ERROR)
       res.end(JSON.stringify({ error: errorText(e) }))
     } finally {
       task.finish()
@@ -45,9 +46,11 @@ export function serve<I>(handle: (request: I, context: RequestContext) => Promis
     if (!workspace.active) close()
   }, reapIntervalMs)
   idle.unref()
-  server.on('close', () => {
+  server.on('close', async () => {
     clearInterval(idle)
-    void workspace.close()
+    await workspace.close()
+    // Native grammars remain mapped on Windows until this process exits.
+    if (windows) process.exit(0)
   })
   process.on('SIGTERM', close)
 }

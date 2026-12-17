@@ -6,7 +6,7 @@ import * as LSP from 'vscode-languageserver-protocol/node'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { CallHierarchyItem, CallHierarchyIncomingCall, CallHierarchyOutgoingCall, Location, Position } from 'vscode-languageserver-protocol/node'
 import type { Command, Edge, FileReport, Input, Outcome, Output, Reference } from './contracts.js'
-import { describe, key, location, merge, toPoint, type Point, type Target } from './points.js'
+import { contains, describe, key, location, merge, toPoint, type Point, type Target } from './points.js'
 import { CodeRequest } from './context.js'
 import { extract, point, Symbols } from './symbols.js'
 import { language, provider } from './projects.js'
@@ -35,6 +35,11 @@ function lookup<K extends Lookup>(command: K, run: (symbols: Symbols, target: Ta
         matches = [{ ...pos, servers: engines.map(e => e.server.id), signature: '', kind: 'position' }]
       }
     } else matches = await symbols.named(target.symbol, false)
+    if (command === Cmd.source && 'symbol' in target && matches.length === 1 && !matches[0].range) {
+      const [item] = matches
+      matches = merge(await ctx.map(ctx.candidates(item.uri), s => symbols.resolve(s, item, Features.def.method, true)), key)
+      if (!matches.length) throw new CommandError(State.unsupported, messages.noRange)
+    }
     if (!matches.length) return { status: State.empty }
     if (matches.length > 1) return { status: State.ambiguous, candidates: matches.map(m => describe(ctx.root, m)) }
     if (command !== Cmd.source) ctx.coverage()
@@ -50,12 +55,15 @@ const refs = lookup(Cmd.refs, async (symbols, target) => {
   const hits = await ctx.map(ctx.candidates(target.uri, true), async s => {
     s.require(Features.refs)
     await s.open(target.uri)
-    const refs = await s.request<Location[] | null>(LSP.ReferencesRequest.method,
+    const whole = s.adapter.wholeFile?.includes(language(s.project.server, fileURLToPath(target.uri))) &&
+      !target.position.line && !target.position.character
+    const refs = whole && s.adapter.fileReferences ? await s.adapter.fileReferences(target.uri, s.connection) :
+      await s.request<Location[] | null>(LSP.ReferencesRequest.method,
       { ...params(target), context: { includeDeclaration: false } })
     const rows = []
     for (const ref of refs ?? []) {
       const at = point(ref)
-      if (key(at) === key(target) && target.kind !== 'position') continue
+      if (at.uri === target.uri && (contains(ref.range, target.position) || key(at) === key(target))) continue
       if (!await symbols.confirm(s, target, at)) continue
       const doc = await symbols.read(s, at.uri)
       rows.push({ ...at, servers: [s.id], text: doc?.text.split('\n')[at.position.line]?.trim() })
@@ -96,8 +104,7 @@ const source = lookup(Cmd.source, async (symbols, item) => {
   const doc = await ctx.use(project, s => symbols.read(s, item.uri))
   const declaration = describe(ctx.root, item)
   if (!doc || !item.range) {
-    ctx.problem(project.server.id, new Error(messages.noRange))
-    return { declaration }
+    throw new CommandError(State.unsupported, messages.noRange)
   }
   return { declaration, origin: doc.origin, text: extract(doc.text, item.range) }
 })
@@ -172,7 +179,7 @@ const check: Handler<typeof Cmd.check> = async (ctx, { files }) => {
   }
   const reports = await Promise.all(files.map(async file => {
     const uri = pathToFileURL(file).href
-    const [project] = ctx.candidates(uri)
+    return Promise.all(ctx.candidates(uri).map(async project => {
     const report: FileReport = { path: location(ctx.root, { uri, position: { line: 0, character: 0 } }).path,
       language: language(project.server, file), server: project.server.id }
     try {
@@ -187,8 +194,9 @@ const check: Handler<typeof Cmd.check> = async (ctx, { files }) => {
       report.reason = errorText(e)
     }
     return report
+    }))
   }))
-  return { status: State.ok, data: { files: reports } }
+  return { status: State.ok, data: { files: reports.flat() } }
 }
 
 const start: Handler<typeof Cmd.start> = async ctx => {
@@ -196,4 +204,8 @@ const start: Handler<typeof Cmd.start> = async ctx => {
   return { status: State.ok, data: { services } }
 }
 
-export const codeHandlers = { refs, symbol, def, impl, source, check, callers, callees, start }
+const languages: Handler<typeof Cmd.languages> = async (ctx, { cwd, paths }) => ({
+  status: State.ok, data: { projects: ctx.code.index.list(cwd, ctx.selector, paths) }
+})
+
+export const codeHandlers = { languages, refs, symbol, def, impl, source, check, callers, callees, start }

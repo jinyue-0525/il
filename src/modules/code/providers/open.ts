@@ -13,7 +13,7 @@ import { javaCallSites, javaQuery, jvmAdapter } from './jvm.js'
 
 export const defaults: ServerConfig[] = [
   { id: Engines.java, languages: { java: Languages.java }, markers, command: [Binaries.jdt] },
-  { id: Engines.kotlin, languages: { kt: Languages.kt }, markers, command: [Binaries.kotlin] }
+  { id: Engines.kotlin, languages: { kt: Languages.kt, kts: Languages.kt }, markers, command: [Binaries.kotlin] }
 ]
 
 const automatic = 'automatic'
@@ -42,7 +42,7 @@ const common = {
 export const jdtls: LanguageServerProvider = {
   ...common,
   availability(project) {
-    if (!existsSync(Binaries.lombok)) return messages.install(Languages.java, basename(Binaries.lombok))
+    if (project.server.command[0] === Binaries.jdt && !existsSync(Binaries.lombok)) return messages.install(Languages.java, basename(Binaries.lombok))
     return common.availability(project)
   },
   diagnosticCoverage: messages.javaMixed,
@@ -57,7 +57,7 @@ export const jdtls: LanguageServerProvider = {
     const launch = server.command[0] === Binaries.jdt
       ? [join(runtime, Binaries.java), ...equinoxArgs, ...vmArgs, '-jar',
           ...globSync(Jdt.launcher, { cwd: plugins }).map(name => join(plugins, name))]
-      : [...server.command, ...vmArgs.map(arg => '--jvm-arg=' + arg)]
+      : [...server.command, ...vmArgs.slice(1).map(arg => '--jvm-arg=' + arg)]
     const settings = { java: Object.assign({
       autobuild: { enabled: false },
       symbols: { includeSourceMethodDeclarations: true },
@@ -85,7 +85,8 @@ export const jdtls: LanguageServerProvider = {
         if (status.type === Jdt.error) fail(messages.javaImport + ' ' + status.message)
       })
       connection.onNotification(LSP.LogMessageNotification.method, message => {
-        if (message.type === LSP.MessageType.Error && message.message.includes(Jdt.classpathFailure)) {
+        if (message.type === LSP.MessageType.Error && message.message.includes(Jdt.classpathFailure) &&
+          !Jdt.generated.some(dir => message.message.replaceAll('\\', '/').includes(dir))) {
           fail(messages.javaClasspath)
         }
       })

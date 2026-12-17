@@ -30,6 +30,7 @@
     }
 
     $work = Join-Path $store ([guid]::NewGuid().ToString('N'))
+    $installed = $false
     $previous = Join-Path $work 'previous'
     $bundle = Join-Path $work 'source.zip'
     $staged = Join-Path $work 'il'
@@ -37,7 +38,7 @@
     try {
         if (-not (Test-Path -LiteralPath $node)) {
             $systemNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
-            $compatible = "const [major,minor]=process.versions.node.split('.').map(Number); process.arch==='x64' && (major>22 || major===22 && minor>=18)"
+            $compatible = "const [major,minor,patch]=process.versions.node.split('.').map(Number); process.arch==='x64' && (major>22 || major===22 && (minor>22 || minor===22 && patch>=2))"
             if ($systemNode -and (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and (& $systemNode.Source -p $compatible) -eq 'true') {
                 $node = $systemNode.Source
             } else {
@@ -67,9 +68,9 @@
         Invoke-InstallStep $node @((Join-Path $destination 'dist\setup.js'))
         $env:Path = "$bin;" + $env:Path
         Invoke-InstallStep (Join-Path $bin 'il.cmd') @('doctor')
-        if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
+        $installed = $true
     } finally {
-        if (Test-Path -LiteralPath $previous) {
+        if (-not $installed -and (Test-Path -LiteralPath $previous)) {
             if (Test-Path -LiteralPath $destination) { Move-Item -LiteralPath $destination -Destination (Join-Path $work 'failed') }
             Move-Item -LiteralPath $previous -Destination $destination
         }

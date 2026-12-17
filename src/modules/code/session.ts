@@ -19,7 +19,7 @@ import { CommandError } from '../../core/dispatch.js'
 import type { Change } from './files.js'
 import type { Service } from './contracts.js'
 import { language, provider } from './projects.js'
-import type { LanguageServerProvider, Project, Source } from './provider.js'
+import type { LanguageServerProvider, Project, Source, UsePeer } from './provider.js'
 
 type Document = Source & { version: number }
 export async function deadline<T>(work: Promise<T>, ms: number, message: string) {
@@ -52,7 +52,7 @@ export class Session {
   private readonly serverRoot: string
   lastUse = Date.now()
 
-  constructor(project: Project) {
+  constructor(project: Project, peer: UsePeer) {
     this.project = project
     this.adapter = provider(project.server)
     const unavailable = this.adapter.availability?.(project)
@@ -119,7 +119,7 @@ export class Session {
       this.published.emit(key, report.diagnostics)
     })
     const token = project.server.readyProgress
-    const imported = this.adapter.initialize?.(connection, fail) ?? (token && new Promise<void>(done => {
+    const imported = this.adapter.initialize?.(connection, fail, peer) ?? (token && new Promise<void>(done => {
       connection.onNotification(Progress.method, event => {
         if (event.token === token && event.value.kind === Progress.end) done()
       })
@@ -148,6 +148,8 @@ export class Session {
       await connection.sendNotification(LSP.InitializedNotification.method, {})
       if (settings) await connection.sendNotification(LSP.DidChangeConfigurationNotification.method, { settings })
       await imported
+      const files = this.adapter.openFiles?.(project)
+      if (files) for (const file of files) await this.open(pathToFileURL(file).href)
       this.readyMs = Date.now() - this.started
     }
     this.ready = Promise.race([handshake(), failed.promise])
@@ -168,7 +170,7 @@ export class Session {
     const capabilities = Object.values(Features)
       .filter(feature => this.supports(feature) || this.initialized && feature === Features.check && this.adapter.validate)
       .map(feature => feature.key.slice(0, -'Provider'.length))
-    return { id: this.id, pid, state, reason: this.failure?.message, readyMs: this.readyMs, capabilities }
+    return { id: this.id, root: this.root, pid, state, reason: this.failure?.message, readyMs: this.readyMs, capabilities }
   }
 
   cacheKey(uri: string) {
@@ -176,6 +178,7 @@ export class Session {
   }
 
   supports({ key, method }: Feature) {
+    if (this.project.server.excludeMethods?.includes(method)) return false
     return Boolean(this.capabilities[key]) || [...this.registrations.values()].includes(method)
   }
 
@@ -190,6 +193,7 @@ export class Session {
     const cancel = () => token.cancel()
     this.signal?.addEventListener('abort', cancel, { once: true })
     try {
+      if (this.project.server.excludeMethods?.includes(method)) throw new CommandError(State.unsupported, messages.unsupported + ' ' + method)
       const outgoing = this.root === this.serverRoot ? params : structuredClone(params)
       translateLocations(outgoing, this.root, this.serverRoot)
       const response = this.connection.sendRequest<T>(method, outgoing, token.token)
@@ -197,6 +201,11 @@ export class Session {
       if (this.failure) throw this.failure
       translateLocations(value, this.serverRoot, this.root)
       return value
+    } catch (error) {
+      if (error instanceof LSP.ResponseError && error.code === LSP.ErrorCodes.MethodNotFound) {
+        throw new CommandError(State.unsupported, messages.unsupported + ' ' + method)
+      }
+      throw error
     } finally {
       this.signal?.removeEventListener('abort', cancel)
       token.dispose()
@@ -230,7 +239,8 @@ export class Session {
   }
 
   changed(change: Change) {
-    if (change.build && this.adapter.buildInputs?.includes(basename(change.file))) {
+    if (change.build && (this.adapter.buildInputs?.includes(basename(change.file)) ||
+      picomatch(this.project.server.markers)(basename(change.file)))) {
       this.reload = true
       return
     }
@@ -260,7 +270,14 @@ export class Session {
   }
 
   async read(uri: string): Promise<Source | undefined> {
-    if (!uri.startsWith(Transport.file)) return this.adapter.readVirtual?.(uri, this.connection, this.capabilities, this.project)
+    if (!uri.startsWith(Transport.file)) {
+      if (this.adapter.readVirtual) return this.adapter.readVirtual(uri, this.connection, this.capabilities, this.project)
+      if (!this.capabilities.workspace?.textDocumentContent?.schemes.includes(uri.split(':')[0])) {
+        throw new CommandError(State.unsupported, messages.unsupported + ' ' + LSP.TextDocumentContentRequest.method)
+      }
+      const { text } = await this.request<{ text: string }>(LSP.TextDocumentContentRequest.method, { uri })
+      return { text, origin: Origin.dependency, language: extname(uri).slice(1) }
+    }
     const file = fileURLToPath(uri)
     const text = this.documents.get(documentKey(uri))?.text ?? readFileSync(file, 'utf8')
     return {
@@ -275,6 +292,9 @@ export class Session {
       const report = await this.request<{ items?: Diagnostic[] }>(LSP.DocumentDiagnosticRequest.method, { textDocument: { uri } })
       if (!report?.items) throw new Error(messages.missingDiagnostics)
       return report.items
+    }
+    if (this.project.server.diagnostics === 'none' || this.project.server.diagnostics === 'pull') {
+      throw new CommandError(State.unsupported, messages.unsupported + ' ' + LSP.DocumentDiagnosticRequest.method)
     }
     if (this.adapter.validate) {
       this.diagnostics.delete(documentKey(uri))

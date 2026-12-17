@@ -20,16 +20,17 @@ function code<K extends CodeName>(command: K): Route<K> {
       const handlers: { [C in CodeName]: CodeHandler<C> } = codeHandlers
       const output = await handlers[command](ctx, req.input)
       const status = ctx.problems.length ? State.partial : output.status
-      return { ...output, command, status, root: workspace.root, notes: [...ctx.notes], problems: ctx.problems }
+      return { ...output, command, status, root: ctx.root, notes: [...ctx.notes], problems: ctx.problems }
     } catch (e) {
       const problems = ctx?.problems ?? []
       if (!problems.length) problems.push({ status: e instanceof CommandError ? e.status : State.failed, message: errorText(e) })
-      return { command, root: workspace.root, status: problems[0].status, problems, notes: [...ctx?.notes ?? []] }
+      return { command, root: req.root ?? workspace.root, status: problems[0].status, problems, notes: [...ctx?.notes ?? []] }
     }
   }
 }
 
 export const registry: { [K in Command]: Route<K> } = {
+  languages: code(Cmd.languages),
   refs: code(Cmd.refs),
   symbol: code(Cmd.symbol),
   def: code(Cmd.def),

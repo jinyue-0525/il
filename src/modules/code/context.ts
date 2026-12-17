@@ -5,7 +5,7 @@ import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CommandError, errorText, type RequestContext } from '../../core/dispatch.js'
 import type { Project } from './provider.js'
-import { language, projects, provider } from './projects.js'
+import { language, provider } from './projects.js'
 import type { Session } from './session.js'
 import { Code } from './pool.js'
 import type { Command, Request, Problem } from './contracts.js'
@@ -19,19 +19,19 @@ export class CodeRequest {
   readonly signal: AbortSignal
   readonly selector?: string
 
-  constructor({ workspace, signal }: RequestContext, request: Request<Command>) {
-    this.root = workspace.root
+  private progress: RequestContext['progress']
+
+  constructor({ workspace, signal, progress }: RequestContext, request: Request<Command>) {
+    this.root = request.root ?? workspace.root
+    this.progress = progress
     this.signal = signal
     this.selector = request.server
-    this.code = workspace.resource(CodeResource, () => new Code(this.root))
+    this.code = workspace.resource(CodeResource, () => new Code(workspace.root))
+    this.code.touch()
     this.code.index.flush()
-    const input = request.input
-    const paths = 'files' in input ? input.files : 'position' in input ? [input.position.path] :
-      'target' in input && 'position' in input.target ? [input.target.position.path] : []
-    this.engines = projects(this.root, this.selector).filter(p => p.root === this.root &&
-      (this.selector || paths.some(f => language(p.server, f)) ||
-        Object.keys(p.server.languages).some(ext => this.code.index.has(ext))))
-    if (!this.engines.length && request.command !== Cmd.start) throw new Error(messages.noSources + ' ' + this.root)
+    this.engines = this.code.index.projects.filter(p => p.root === this.root && (!this.selector || this.selector === p.server.id) &&
+      (!request.engines || request.engines.includes(p.server.id)))
+    if (!this.engines.length && request.command !== Cmd.start && request.command !== Cmd.languages) throw new Error(messages.noSources + ' ' + this.root)
   }
 
   candidates(uri: string, supplement = false) {
@@ -44,7 +44,7 @@ export class CodeRequest {
   }
 
   use<T>(project: Project, work: (s: Session) => Promise<T>) {
-    return this.code.use(project, this.signal, work)
+    return this.code.use(project, this.signal, this.progress, work)
   }
 
   problem(server: string, e: unknown) {

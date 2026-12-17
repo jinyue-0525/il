@@ -3,7 +3,7 @@
   "version": "0.2.0-dev.0",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.22.2"
   },
   "bin": {
     "il": "bin/il"
@@ -22,15 +22,17 @@
     "@ast-grep/napi": "^0.51.4",
     "fast-xml-parser": "^5.12.1",
     "picomatch": "^4.0.7",
+    "proper-lockfile": "^4.1.2",
     "vscode-languageserver-protocol": "^3.18.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
+    "@types/proper-lockfile": "^4.1.4",
     "typescript": "^7.0.2"
   },
   "license": "Apache-2.0",
-  "description": "Local Java and Kotlin code intelligence for Codex and Claude Code",
+  "description": "Local multilingual code intelligence for Codex and Claude Code",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jinyue-0525/il.git"

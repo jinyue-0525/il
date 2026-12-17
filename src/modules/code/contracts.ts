@@ -12,6 +12,7 @@ export type SymbolType = 'position' | 'symbol' | 'unknown' | 'file' | 'module' |
 
 export interface Place { path: string, line: number, column: number }
 export interface SymbolResult {
+  language?: string
   kind: SymbolType
   signature: string
   location: Place
@@ -36,6 +37,7 @@ export interface FileReport {
 }
 export interface Service {
   id: string
+  root: string
   pid?: number
   state: typeof ServiceState[keyof typeof ServiceState]
   readyMs?: number
@@ -46,7 +48,15 @@ export interface Service {
 type Target = { symbol: string } | { position: Place }
 type Lookup = { target: Target }
 interface TargetResult { declaration: SymbolResult }
+export interface DetectedProject {
+  root: string
+  server: string
+  matches?: string[]
+  marked: boolean
+  languages: Record<string, number>
+}
 export interface CodeCommands {
+  languages: { input: { cwd: string, paths?: string[] }, output: { projects: DetectedProject[] } }
   refs: { input: Lookup, output: TargetResult & { references: Reference[], fileCount: number } }
   symbol: { input: { keyword: string }, output: { symbols: SymbolResult[] } }
   impl: { input: Lookup, output: TargetResult & { implementations: SymbolResult[] } }
@@ -62,12 +72,12 @@ export interface CodeCommands {
 
 export const Cmd = {
   refs: 'refs', symbol: 'symbol', impl: 'impl', def: 'def', source: 'source', check: 'check',
-  callers: 'callers', callees: 'callees', start: 'start', status: 'status', stop: 'stop'
+  callers: 'callers', callees: 'callees', start: 'start', status: 'status', stop: 'stop', languages: 'languages'
 } as const satisfies { [K in keyof CodeCommands]: K }
 export type Command = keyof CodeCommands
 export type Input<K extends Command> = CodeCommands[K]['input']
 export type Output<K extends Command> = CodeCommands[K]['output']
-export type Request<K extends Command> = { command: K, input: Input<K>, server?: string }
+export type Request<K extends Command> = { command: K, input: Input<K>, server?: string, root?: string, engines?: string[] }
 export type Invocation = { [K in Command]: Request<K> }[Command]
 export const State = {
   ok: 'ok', empty: 'empty', ambiguous: 'ambiguous', partial: 'partial',

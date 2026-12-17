@@ -8,13 +8,20 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { CallHierarchyItem, Position } from 'vscode-languageserver-protocol/node'
 import type { Declaration, Source, SymbolQuery } from '../provider.js'
-import { parse, registerDynamicLanguage, type SgNode, type Pos } from '@ast-grep/napi'
-import java from '@ast-grep/lang-java'
-import kotlin from '@ast-grep/lang-kotlin'
+import type { SgNode, Pos } from '@ast-grep/napi'
+import { createRequire } from 'node:module'
 
-// The Windows grammars load the Visual C++ runtime shipped with the JDK.
-if (windows) process.env.PATH += delimiter + join(runtimeJdk(), 'bin')
-registerDynamicLanguage({ java, kotlin })
+const require = createRequire(import.meta.url)
+let parser: typeof import('@ast-grep/napi') | undefined
+function parse(language: string, text: string) {
+  if (!parser) {
+    // The Windows grammars need the Visual C++ runtime from the provisioned JDK.
+    if (windows) process.env.PATH += delimiter + join(runtimeJdk(), 'bin')
+    parser = require('@ast-grep/napi') as typeof import('@ast-grep/napi')
+    parser.registerDynamicLanguage({ java: require('@ast-grep/lang-java'), kotlin: require('@ast-grep/lang-kotlin') })
+  }
+  return parser.parse(language, text)
+}
 const position = (p: Pos) => ({ line: p.line, character: p.column })
 const child = (node: SgNode, ...kinds: string[]) => node.namedChildren().find(n => kinds.includes(String(n.kind())))
 

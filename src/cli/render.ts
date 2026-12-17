@@ -27,6 +27,9 @@ function render(result: Result): string[] {
   if (result.candidates) return [messages.ambiguous, ...result.candidates.map(describe)]
   if (!result.data) return result.status === State.empty ? [messages.missing] : []
   switch (result.command) {
+    case Cmd.languages:
+      return result.data.projects.map(p => [portablePath(relative(process.cwd(), p.root)) || '.', p.server,
+        Object.entries(p.languages).map(([lang, count]) => lang + ' ' + count).join(', ')].join(indent))
     case Cmd.symbol:
     case Cmd.def: {
       const items = result.command === Cmd.def ? result.data.definitions : result.data.symbols
@@ -64,19 +67,22 @@ function render(result: Result): string[] {
       return [root, ...(edges.length ? branch(edges, 1) : [messages.noCalls])]
     }
     case Cmd.start: return result.data.services.length ? result.data.services.map(service) : [messages.noService]
-    case Cmd.status: return [result.root, ...(result.data.services.length ? result.data.services.map(service) : [messages.stopped])]
+    case Cmd.status: return [result.root, ...(result.data.services.length ? result.data.services.map(s =>
+      (s.root && s.root !== result.root ? portablePath(relative(result.root, s.root)) + indent : '') + service(s)) : [messages.stopped])]
     case Cmd.stop: return [(result.data.stopped.length ? messages.stoppedNow : messages.stopped) + ' ' + result.root]
     case Cmd.check: return []
   }
 }
 
 function totals(files: FileReport[]) {
-  const issues = files.flatMap(f => f.issues ?? [])
-  const checked = files.filter(f => f.issues).length
+  const issues = new Map(files.flatMap(f => f.issues ?? []).map(d => [JSON.stringify(d), d])).values()
+  const unique = [...issues]
+  const checked = new Set(files.filter(f => f.issues).map(f => f.path)).size
+  const unchecked = new Set(files.filter(f => !f.issues).map(f => f.path)).size
   return {
-    checked, unchecked: files.length - checked,
-    errors: checked ? issues.filter(d => d.severity === Level.error).length : null,
-    warnings: checked ? issues.filter(d => d.severity === Level.warning).length : null
+    checked, unchecked,
+    errors: checked ? unique.filter(d => d.severity === Level.error).length : null,
+    warnings: checked ? unique.filter(d => d.severity === Level.warning).length : null
   }
 }
 

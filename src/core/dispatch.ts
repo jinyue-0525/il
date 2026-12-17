@@ -2,6 +2,7 @@ import { messages } from '../messages.js'
 import type { Workspace } from './workspace.js'
 
 export interface RequestContext {
+  progress(message: string): void
   workspace: Workspace
   signal: AbortSignal
 }

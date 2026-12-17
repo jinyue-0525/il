@@ -1,5 +1,5 @@
 import { Transport } from './protocol.js'
-import { isAbsolute, join, relative } from 'node:path'
+import { extname, isAbsolute, join, relative } from 'node:path'
 import { inProject, pathKey, portablePath, windows } from '../../core/platform.js'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Position, Range } from 'vscode-languageserver-protocol/node'
@@ -50,7 +50,8 @@ export function location(root: string, p: Point): Place {
   }
 }
 export function describe(root: string, target: Target): SymbolResult {
-  return { kind: target.kind, signature: target.signature, location: location(root, target), servers: target.servers }
+  const language = target.uri.startsWith(Transport.file) ? extname(fileURLToPath(target.uri)).slice(1) : undefined
+  return { language, kind: target.kind, signature: target.signature, location: location(root, target), servers: target.servers }
 }
 export const contains = (range: Range, p: Position) =>
   (p.line > range.start.line || p.line === range.start.line && p.character >= range.start.character) &&

@@ -1,16 +1,22 @@
 import type { Origin, SymbolType } from './contracts.js'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import type { CallHierarchyItem, WorkspaceSymbol, ClientCapabilities, Position, ProtocolConnection, Range, ServerCapabilities } from 'vscode-languageserver-protocol/node'
+import { globSync } from 'node:fs'
+import type { Session } from './session.js'
+import type { CallHierarchyItem, Location, WorkspaceSymbol, ClientCapabilities, Position, ProtocolConnection, Range, ServerCapabilities } from 'vscode-languageserver-protocol/node'
 
 export interface ServerConfig {
   id: string
+  package?: string
+  version?: string
+  autoInstall?: boolean
+  filenames?: Record<string, string>
+  diagnostics?: 'push' | 'pull' | 'none'
+  excludeMethods?: string[]
   languages: Record<string, string>
   markers: string[]
   command: string[]
   settings?: Record<string, unknown>
   initializationOptions?: Record<string, unknown>
-  env?: Record<string, string>
+  env?: NodeJS.ProcessEnv
   readyProgress?: string
 }
 
@@ -20,6 +26,8 @@ export interface Project {
   key: string
   cache: string
   idleSeconds: number
+  files?: Map<string, number>
+  managedPath?: string
 }
 
 export interface Launch {
@@ -53,13 +61,22 @@ export interface SymbolQuery {
   fields?(files: Map<string, number>): Promise<(Declaration & { uri: string })[]>
 }
 
+export type UsePeer = <T>(id: string, work: (session: Session) => Promise<T>) => Promise<T>
+
 export interface LanguageServerProvider {
   root(dirs: string[], server: ServerConfig): string | undefined
+  auxiliary?: boolean
+  wholeFile?: string[]
+  fileReferences?(uri: string, connection: ProtocolConnection): Promise<Location[]>
+  openFiles?(project: Project): string[]
+  restart?(before: Project, after: Project): boolean
+  prepare?(project: Project, servers: ServerConfig[]): Promise<void>
   launch(project: Project): Launch
   availability?(project: Project): string | undefined
-  initialize?(connection: ProtocolConnection, fail: (message: string) => void): Promise<void>
+  initialize?(connection: ProtocolConnection, fail: (message: string) => void, peer: UsePeer): Promise<void>
   readVirtual?(uri: string, connection: ProtocolConnection, capabilities: ServerCapabilities, project: Project): Promise<Source | undefined>
   declarations?(source: Source): Declaration[]
+  extraDeclarations?(source: Source): Declaration[]
   callSites?(source: Source): Map<string, Position>
   validate?(uri: string, connection: ProtocolConnection): Promise<void>
   schemes?: string[]
@@ -74,6 +91,6 @@ export interface LanguageServerProvider {
 }
 
 export const standard: LanguageServerProvider = {
-  root: (dirs, server) => dirs.find(dir => server.markers.some(file => existsSync(join(dir, file)))),
+  root: (dirs, server) => dirs.find(cwd => globSync(server.markers, { cwd }).length),
   launch: ({ server }) => server
 }

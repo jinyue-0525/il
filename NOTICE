@@ -9,3 +9,13 @@ https://github.com/shelajev/ij-lsp-sbx-kit
 LSP workspace setup, document synchronization and read-only request handling adapted from daemon.js to TypeScript.
 
 The IntelliJ Server distribution is downloaded separately from JetBrains and is governed by the agreement bundled with it.
+
+mason-org/mason-registry (2026-12-17-bitter-jackal)
+https://github.com/mason-org/mason-registry
+Selected package identifiers, versions, dependencies, asset templates and executable names
+were adapted into a platform-specific allowlist. Some versions, sources and checksums
+are pinned independently. The servers are downloaded separately under their own licenses.
+
+neovim/nvim-lspconfig (6658acf)
+https://github.com/neovim/nvim-lspconfig
+Selected root markers, arguments and language initialization settings adapted to il.

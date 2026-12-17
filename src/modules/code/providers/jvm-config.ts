@@ -16,6 +16,7 @@ export const Importer = { maven: 'maven', gradle: 'gradle' } as const
 export const Jdt = {
   configuration: windows ? 'config_win' : 'config_mac',
   launcher: 'org.eclipse.equinox.launcher_*.jar',
+  generated: ['target/generated-sources/', 'target/generated-test-sources/'],
   status: 'language/status', ready: 'ServiceReady', error: 'Error',
   validate: 'java/validateDocument', contents: 'java/classFileContents',
   classpathFailure: "is not on its project's build path",

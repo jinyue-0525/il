@@ -23,18 +23,27 @@ fetch() {
   curl -fsSL --proto '=https' --proto-redir '=https' "$1" -o "$2"
 }
 export PATH="$store/node/bin:$PATH"
-if ! command -v node >/dev/null || ! node -e 'const [major,minor]=process.versions.node.split(".").map(Number);process.exitCode=Number(major<22 || (major===22 && minor<18))'; then
+if ! command -v node >/dev/null || ! command -v npm >/dev/null || ! node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number);process.exitCode=Number(major<22 || (major===22 && (minor<22 || minor===22 && patch<2)))'; then
   fetch "https://nodejs.org/dist/v$node_version/node-v$node_version-darwin-$arch.tar.gz" node.tar.gz
   echo "$node_sha  node.tar.gz" | shasum -a 256 -c -
   mkdir -p "$store/node"
   tar -xzf node.tar.gz --strip-components=1 -C "$store/node"
 fi
 
-archive="il-darwin-$arch.tar.gz"
-fetch "$release/$archive" "$archive"
-fetch "$release/$archive.sha256" "$archive.sha256"
-shasum -a 256 -c "$archive.sha256"
-tar -xzf "$archive"
+if [ "${IL_CHANNEL:-}" = main ] || [ -f "$store/cli/.il-main" ]; then
+  fetch "https://codeload.github.com/jinyue-0525/il/tar.gz/refs/heads/main" source.tar.gz
+  mkdir il
+  tar -xzf source.tar.gz --strip-components=1 -C il
+  (cd il && npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run build &&
+    npm prune --omit=dev --ignore-scripts --no-audit --no-fund)
+  touch il/.il-main
+else
+  archive="il-darwin-$arch.tar.gz"
+  fetch "$release/$archive" "$archive"
+  fetch "$release/$archive.sha256" "$archive.sha256"
+  shasum -a 256 -c "$archive.sha256"
+  tar -xzf "$archive"
+fi
 touch il/.il-release
 if [ -d "$store/cli" ]; then mv "$store/cli" previous; fi
 mv il "$store/cli"

@@ -1,58 +1,75 @@
-import { pathKey } from '../../core/platform.js'
-import { messages } from '../../messages.js'
-import { Engines, Languages } from './providers/jvm-config.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync, statSync } from 'node:fs'
-import { config as settings, cache, fingerprint, ancestors } from '../../core/workspace.js'
-import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { existsSync, globSync, realpathSync, statSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { pathKey } from '../../core/platform.js'
+import { config as settings, cache, fingerprint, ancestors, GitDirectory } from '../../core/workspace.js'
+import { messages } from '../../messages.js'
 import { standard, type Project, type ServerConfig } from './provider.js'
 import { defaults, jdtls, analyzer } from './providers/open.js'
+import { Engines, Languages } from './providers/jvm-config.js'
 import { jvmAdapter } from './providers/jvm.js'
+import { languages, WebEngine } from './languages.js'
+import { vue } from './providers/vue.js'
+import { typescript } from './providers/typescript.js'
 
-const defaultIdleSeconds = 15 * 60
+interface Config {
+  jetbrains?: boolean
+  servers?: (Partial<ServerConfig> & { id: string })[]
+  disabled?: string[]
+  idleSeconds?: number
+  autoInstall?: boolean
+}
+
+const config: Config = settings
+export const idleSeconds = config.idleSeconds ?? 15 * 60
 export const gitBufferBytes = 64 * 1024 * 1024
-const config: { jetbrains?: boolean, servers?: ServerConfig[], disabled?: string[], idleSeconds?: number } = settings
 const optional = config.jetbrains === true ? await import('./providers/jetbrains.js') : undefined
-const configured = new Map<string, ServerConfig>((optional ? [optional.jvm] : defaults).map(s => [s.id, s]))
-for (const server of config.servers ?? []) {
-  if (optional && defaults.some(s => s.id === server.id)) continue
-  if (server.id !== Engines.idea || optional) configured.set(server.id, { ...configured.get(server.id), ...server })
+const builtins = [...(optional ? [optional.jvm] : defaults), ...languages]
+const configured = new Map(builtins.map(s => [s.id, s]))
+for (const override of config.servers ?? []) {
+  const { id } = override
+  if (optional && defaults.some(s => s.id === id) || id === Engines.idea && !optional) continue
+  const server = { ...configured.get(id), ...override }
+  if (!server.command || !server.languages || !server.markers) throw new Error(messages.invalidConfig + ' ' + id)
+  if (override.command && !override.package) delete server.package
+  configured.set(id, { ...server, command: server.command, languages: server.languages, markers: server.markers })
 }
 export const servers = [...configured.values()].filter(s => !config.disabled?.includes(s.id))
+  .map(s => ({ ...s, autoInstall: s.autoInstall ?? config.autoInstall ?? true }))
+if (config.disabled?.includes(WebEngine.vue)) {
+  const ts = servers.find(s => s.id === WebEngine.typescript)
+  if (ts) delete ts.languages.vue
+}
 const standardJvm = { ...standard, ...jvmAdapter }
 export function provider(server: ServerConfig) {
   if (server.id === Engines.java) return jdtls
   if (server.id === Engines.kotlin) return analyzer
   if (server.id === Engines.idea && optional) return optional.jetbrains
+  if (server.id === WebEngine.vue) return vue
+  if (server.id === WebEngine.typescript) return typescript
   if (Object.values(server.languages).every(lang => lang === Languages.java || lang === Languages.kt)) return standardJvm
   return standard
 }
-export const language = (server: ServerConfig, file: string) => server.languages[extname(file).slice(1)]
+export const language = (server: ServerConfig, file: string) =>
+  server.filenames?.[basename(file)] ?? server.languages[extname(file).slice(1)]
 
-const isVirtual = (path: string) => !isAbsolute(path) && path.includes(':/')
+export const isVirtual = (file: string) => !isAbsolute(file) && file.includes(':/')
 
-export function projects(cwd: string, id?: string, file?: string) {
-  const virtual = file && isVirtual(file)
-  const dirs = ancestors(file && !virtual ? dirname(file) : cwd)
-  const results: Project[] = []
-  for (const server of servers) {
-    if (id && id !== server.id) continue
-    if (file && !virtual && !language(server, file)) continue
-    if (file && virtual && !provider(server).schemes?.includes(file.split(':')[0])) continue
-    const root = provider(server).root(dirs, server)
-    if (!root) continue
-    const key = fingerprint(pathKey(root) + '\0' + server.id)
-    results.push({ root, server, key, cache: join(cache, key), idleSeconds: config.idleSeconds ?? defaultIdleSeconds })
-  }
-  return results
+export function workspaceRoot(cwd: string) {
+  const dirs = ancestors(cwd)
+  return dirs.find(dir => existsSync(join(dir, GitDirectory))) ??
+    dirs.find(dir => servers.some(s => s.markers.length && globSync(s.markers, { cwd: dir }).length)) ?? dirs[0]
 }
 
-export function resolveFile(cwd: string, file: string, id?: string) {
+export function project(root: string, server: ServerConfig): Project {
+  const key = fingerprint(pathKey(root) + '\0' + server.id)
+  return { root, server, key, cache: join(cache, key), idleSeconds }
+}
+
+export function resolveFile(cwd: string, file: string) {
   if (isVirtual(file)) return file
-  const direct = resolve(cwd, file)
-  if (existsSync(direct)) return realpathSync(direct)
-  for (const { root } of projects(cwd, id)) {
-    const path = resolve(root, file)
+  for (const dir of ancestors(cwd)) {
+    const path = resolve(dir, file)
     if (existsSync(path)) return realpathSync(path)
   }
   throw new Error(messages.noFile + ' ' + file)
@@ -67,4 +84,3 @@ export function changedFiles(cwd: string) {
     .map(file => join(top, file))
     .filter(file => statSync(file, { throwIfNoEntry: false })?.isFile())
 }
-

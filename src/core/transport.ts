@@ -16,11 +16,18 @@ function send<R>(socket: string, input: unknown, signal?: AbortSignal) {
     const req = request({ socketPath: endpoint(socket), method: 'POST', agent: false, signal }, res => {
       let text = ''
       res.setEncoding('utf8')
-      res.on('data', data => text += data)
+      res.on('data', data => {
+        text += data
+        while (text.includes('\n')) {
+          const end = text.indexOf('\n')
+          console.error(JSON.parse(text.slice(0, end)).message)
+          text = text.slice(end + 1)
+        }
+      })
       res.on('error', reject)
       res.on('end', () => {
         const value = JSON.parse(text)
-        if (res.statusCode !== constants.HTTP_STATUS_OK) reject(new Error(value.error))
+        if (res.statusCode !== constants.HTTP_STATUS_OK || value.error) reject(new Error(value.error))
         else resolve(value)
       })
     })

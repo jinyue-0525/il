@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 import { messages } from '../../messages.js'
 import { Features, Transport } from './protocol.js'
 import * as LSP from 'vscode-languageserver-protocol/node'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DocumentSymbol, Location, LocationLink, Position, Range, SymbolInformation, WorkspaceSymbol } from 'vscode-languageserver-protocol/node'
 import type { Declaration, Source } from './provider.js'
 import { language } from './projects.js'
@@ -19,6 +19,8 @@ export function point(item: Location | LocationLink): Point {
 
 const names: SymbolType[] = ['unknown','file','module','namespace','package','class','method','property','field','constructor',
   'enum','interface','function','variable','constant','string','number','boolean','array','object','key','null','enumMember','struct','event','operator','typeParameter']
+
+const documentIndexes = new WeakMap<Session, Map<string, { time: number, entries: Declaration[] }>>()
 
 export class Symbols {
   workspace: CodeRequest
@@ -78,6 +80,10 @@ export class Symbols {
       if (!flat) item.children?.forEach(n => add(n, label))
     }
     tree?.forEach(item => add(item))
+    if (!entries.length && s.adapter.extraDeclarations) {
+      const doc = await this.read(s, uri)
+      if (doc) return s.adapter.extraDeclarations(doc)
+    }
     return entries
   }
 
@@ -91,6 +97,12 @@ export class Symbols {
 
   async resolve(s: Session, p: Point, method: string = LSP.DefinitionRequest.method, readSource = false): Promise<Target[]> {
     if (readSource) {
+      if (p.uri.startsWith(Transport.file) && !p.position.line && !p.position.character &&
+        s.adapter.wholeFile?.includes(language(s.project.server, fileURLToPath(p.uri)))) {
+        const doc = await this.read(s, p.uri)
+        if (doc) return [{ ...p, kind: 'file', signature: basename(p.uri), servers: [s.id],
+          range: { start: p.position, end: { line: doc.text.split('\n').length, character: 0 } } }]
+      }
       const direct = await this.at(s, p, true)
       if (direct) return [direct]
     }
@@ -101,7 +113,9 @@ export class Symbols {
     const items = Array.isArray(found) ? found : found ? [found] : []
     return Promise.all(items.map(async item => {
       const pos = point(item)
-      if (!s.adapter.declarations && !readSource) return { ...pos, signature: '', kind: 'symbol', servers: [s.id] }
+      if (!s.adapter.declarations && !readSource && !pos.uri.startsWith(Transport.file)) {
+        return { ...pos, signature: basename(pos.uri), kind: 'symbol', servers: [s.id] }
+      }
       const target = await this.at(s, pos, true)
       if (target) return target
       const range = 'targetUri' in item ? item.targetSelectionRange : item.range
@@ -113,15 +127,33 @@ export class Symbols {
         const type = entries.find(d => d.name === name.split('.')[0])
         if (type) return { ...type, uri: pos.uri, servers: [s.id] }
       }
-      return { ...pos, signature: label?.split('\n')[0] || name, kind: 'symbol', servers: [s.id] }
+      const full = 'targetRange' in item && contains(item.targetRange, item.targetSelectionRange.start) &&
+        (item.targetRange.start.character !== range.start.character || item.targetRange.end.character !== range.end.character ||
+          item.targetRange.end.line !== range.end.line) ? item.targetRange : undefined
+      const whole = source && s.adapter.wholeFile?.includes(source.language) && !range.end.line && !range.end.character
+      return { ...pos, signature: label?.split('\n')[0] || name, kind: whole ? 'file' : 'symbol', servers: [s.id],
+        range: whole ? { start: range.start, end: { line: source.text.split('\n').length, character: 0 } } : full }
     }))
   }
 
   private async search(s: Session, input: string, fuzzy: boolean): Promise<Target[]> {
-    s.require(Features.symbols)
     const plan = s.adapter.symbolQuery?.(input, fuzzy, s)
-    const result = await s.request<WorkspaceSymbol[] | null>(LSP.WorkspaceSymbolRequest.method, { query: plan?.query ?? input })
     const matches: Target[] = []
+    const accepts = (name: string) => fuzzy ? name.toLowerCase().includes(input.toLowerCase()) : name === input
+    if (!s.supports(Features.symbols)) {
+      s.require(Features.outline)
+      const index = documentIndexes.get(s) ?? new Map()
+      documentIndexes.set(s, index)
+      for (const [file, time] of s.project.files ?? []) {
+        const uri = pathToFileURL(file).href
+        const cached = index.get(uri)
+        const entries: Declaration[] = cached?.time === time ? cached.entries : await this.outline(s, uri)
+        index.set(uri, { entries, time })
+        for (const d of entries) if (accepts(d.name)) matches.push({ ...d, uri, servers: [s.id] })
+      }
+      return matches
+    }
+    const result = await s.request<WorkspaceSymbol[] | null>(LSP.WorkspaceSymbolRequest.method, { query: plan?.query ?? input })
     for (const sym of result ?? []) {
       const { uri } = sym.location
       const local = uri.startsWith(Transport.file) && inProject(s.root, fileURLToPath(uri))
@@ -129,10 +161,12 @@ export class Symbols {
       if (plan && !plan.accept(sym, local)) continue
       const at = 'range' in sym.location ? sym.location.range.start : undefined
       if (!plan) {
-        if (at && (fuzzy || sym.name === input)) {
-          matches.push({ uri, position: at, signature: [sym.containerName, sym.name].filter(Boolean).join('.'),
-            kind: names[sym.kind], servers: [s.id] })
-        }
+        if (!accepts(sym.name)) continue
+        const outline = local ? await this.outline(s, uri) : []
+        const declaration = outline.find(d => d.name === sym.name && (!at || at.line === d.position.line || contains(d.range, at)))
+        if (declaration) matches.push({ ...declaration, uri, servers: [s.id] })
+        else if (at) matches.push({ uri, position: at, signature: [sym.containerName, sym.name].filter(Boolean).join('.'),
+          kind: names[sym.kind], servers: [s.id] })
         continue
       }
       const entries = await this.outline(s, uri)
@@ -143,7 +177,7 @@ export class Symbols {
       }
     }
     if (plan?.fields && (fuzzy || !matches.length)) {
-      for (const d of await plan.fields(this.workspace.code.index.files)) matches.push({ ...d, servers: [s.id] })
+      for (const d of await plan.fields(s.project.files ?? new Map())) matches.push({ ...d, servers: [s.id] })
     }
     return matches
   }
