@@ -1,6 +1,6 @@
 use super::{
     Task,
-    config::{JAVA_LANG, VUE, VUE_LANG},
+    config::{JAVA_LANG, TS, VUE, VUE_LANG},
     pool::Service,
     symbols::{self, Hit, Point, contains, extract, merge, read, resolve},
 };
@@ -48,7 +48,10 @@ async fn references(
     let s = service.session()?;
     s.require(Feature::Refs)?;
     s.open(&point.uri).await?;
-    let refs = if target.language == VUE_LANG && point.position == Position::default() {
+    let refs = if service.id() == TS
+        && target.language == VUE_LANG
+        && point.position == Position::default()
+    {
         s.file_references(&point.uri).await?
     } else {
         let mut params = point.params();
