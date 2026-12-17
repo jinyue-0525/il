@@ -20,6 +20,7 @@ pub const VUE: &str = "vue-language-server";
 pub const JAVA_LANG: &str = "java";
 pub const KOTLIN_LANG: &str = "kotlin";
 pub const VUE_LANG: &str = "vue";
+pub const CARGO: &str = "Cargo.toml";
 pub const POM: &str = "pom.xml";
 pub const GRADLE: [&str; 2] = ["settings.gradle", "settings.gradle.kts"];
 pub const BUILDS: [&str; 4] = [
@@ -40,6 +41,8 @@ pub struct Server {
     #[serde(default)]
     pub filenames: HashMap<String, String>,
     pub markers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspace_markers: Vec<String>,
     pub command: Vec<String>,
     #[serde(default)]
     pub initialization_options: Value,

@@ -286,7 +286,7 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
         "{}",
         msg::UNKNOWN_SOURCE
     );
-    daemon::all(true).await?;
+    daemon::all(true, None).await?;
     for path in skills()? {
         if fs::read_link(&path).is_ok_and(|s| dunce::simplified(&s) == dir.join("skill")) {
             remove_skill_link(&path)?;
@@ -398,7 +398,7 @@ pub async fn run(req: &Query) -> Result<u8> {
                 let (action, label) = match req.command {
                     Command::Uninstall => {
                         ensure!(
-                            !daemon::all(false)
+                            !daemon::all(false, None)
                                 .await?
                                 .iter()
                                 .flat_map(|r| r.data["services"].as_array().into_iter().flatten())
@@ -434,7 +434,7 @@ pub async fn run(req: &Query) -> Result<u8> {
             let config = Config::read()?;
             let mut checks = vec![];
             let mut servers = vec![];
-            let live = daemon::all(false).await?;
+            let live = daemon::all(false, None).await?;
             let cwd = dunce::canonicalize(env::current_dir()?)?;
             let mut ids = vec![];
             if req.command == Command::Doctor {

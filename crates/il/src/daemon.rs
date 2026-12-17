@@ -301,7 +301,7 @@ async fn one(w: &Workspace, cwd: &Path, req: &Query) -> Result<Vec<Report>> {
     }
 }
 
-pub async fn all(stop: bool) -> Result<Vec<Report>> {
+pub async fn all(stop: bool, selection: Option<&Query>) -> Result<Vec<Report>> {
     let dir = cache()?;
     if !dir.exists() {
         return Ok(vec![]);
@@ -320,7 +320,11 @@ pub async fn all(stop: bool) -> Result<Vec<Report>> {
         let Some(entry) = Entry::read(path)? else {
             return Ok(vec![]);
         };
-        let action = if stop { Action::Stop } else { Action::Inspect };
+        let action = match selection {
+            Some(request) if stop && request.server.is_some() => Action::Execute(request.clone()),
+            _ if stop => Action::Stop,
+            _ => Action::Inspect,
+        };
         match exchange(&entry, &entry.root, action).await? {
             Some(Reply::Data(data)) => Ok(data),
             None => {
@@ -382,7 +386,7 @@ async fn legacy(path: &Path) -> Result<Vec<Report>> {
 
 pub async fn query(w: &Workspace, cwd: &Path, req: &Query) -> Result<Vec<Report>> {
     let mut reports = if req.all && matches!(req.command, Command::Status | Command::Stop) {
-        all(req.command == Command::Stop).await?
+        all(req.command == Command::Stop, Some(req)).await?
     } else {
         one(w, cwd, req).await?
     };
@@ -556,21 +560,28 @@ pub async fn serve() -> Result<u8> {
     let mut tasks = JoinSet::new();
     let mut timer = tokio::time::interval(IDLE_TICK);
     loop {
+        let draining = *state.borrow();
+        if draining && tasks.is_empty() {
+            break;
+        }
         tokio::select! {
-          result=listener.accept()=>{
-            let (stream,_)=result?;
-            let rt=rt.clone();
-            tasks.spawn(async move{rt.connection(stream).await});
-          }
-          _=state.changed()=>break,
-          _=timer.tick()=>{
-            rt.code.reap().await;
-            if tasks.is_empty()&&rt.code.idle(){break}
-          }
-          _=tasks.join_next(),if !tasks.is_empty()=>{}
+            result = listener.accept() => {
+                let (stream, _) = result?;
+                let runtime = rt.clone();
+                tasks.spawn(async move { runtime.connection(stream).await });
+            }
+            _ = state.changed(), if !draining => {}
+            _ = timer.tick(), if !draining => {
+                if tasks.is_empty() && rt.code.idle(){break}
+                let runtime=rt.clone();
+                tasks.spawn(async move {
+                    runtime.code.reap().await;
+                    Ok(())
+                });
+            }
+            _ = tasks.join_next(), if !tasks.is_empty() => {}
         }
     }
-    while tasks.join_next().await.is_some() {}
     rt.code.stop(None).await?;
     drop(listener);
     let _lease = exclusive(&w.entry().with_extension(LOCK))?;

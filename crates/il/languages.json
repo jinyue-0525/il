@@ -115,6 +115,7 @@
   {
     "id": "gopls",
     "package": "gopls",
+    "workspaceMarkers": ["go.work"],
     "languages": {
       "go": "go"
     },
@@ -227,6 +228,7 @@
   {
     "id": "csharp-language-server",
     "package": "csharp-language-server",
+    "workspaceMarkers": ["*.sln", "*.slnx"],
     "languages": {
       "cs": "csharp"
     },

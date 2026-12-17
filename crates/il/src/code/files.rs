@@ -1,9 +1,10 @@
-use super::config::{BUILDS, Config, GRADLE, POM, Server};
+use super::config::{BUILDS, CARGO, Config, GRADLE, POM, Server};
 use crate::{
     messages as msg,
     workspace::{GIT, portable},
 };
 use anyhow::{Result, ensure};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use il_lsp::{Change, ChangeKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
@@ -128,6 +129,29 @@ struct Pom {
     #[serde(default)]
     modules: Modules,
 }
+#[derive(Deserialize)]
+struct Manifest {
+    workspace: Option<Members>,
+}
+#[derive(Deserialize)]
+struct Members {
+    #[serde(default)]
+    members: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<String>,
+}
+fn patterns(names: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for name in names {
+        builder.add(
+            GlobBuilder::new(name.trim_end_matches('/'))
+                .literal_separator(true)
+                .build()?,
+        );
+    }
+    Ok(builder.build()?)
+}
+
 fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Projects> {
     let mut parents = HashMap::new();
     for pom in files.iter().filter(|p| p.ends_with(POM)) {
@@ -137,11 +161,29 @@ fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Project
             parents.insert(dir.join(module), dir);
         }
     }
+    let mut workspaces = HashMap::new();
+    for file in files.iter().filter(|p| p.ends_with(CARGO)) {
+        let manifest: Manifest = toml::from_str(&fs::read_to_string(file)?)?;
+        if let Some(members) = manifest.workspace
+            && let Some(dir) = file.parent()
+        {
+            workspaces.insert(
+                dir,
+                (patterns(&members.members)?, patterns(&members.exclude)?),
+            );
+        }
+    }
     let mut projects = vec![];
     for server in &cfg.servers {
         let marked = files
             .iter()
             .filter(|p| p.file_name().is_some_and(|f| server.roots.is_match(f)))
+            .filter_map(|p| p.parent())
+            .collect::<HashSet<_>>();
+        let priority = patterns(&server.workspace_markers)?;
+        let outer = files
+            .iter()
+            .filter(|p| p.file_name().is_some_and(|f| priority.is_match(f)))
             .filter_map(|p| p.parent())
             .collect::<HashSet<_>>();
         let mut by_root = BTreeMap::new();
@@ -157,6 +199,21 @@ fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Project
                 .skip(1)
                 .find(|p| marked.contains(p))
                 .unwrap_or(root);
+            if let Some(parent) = project_root.ancestors().find(|p| outer.contains(p)) {
+                project_root = parent;
+            }
+            if server.markers.iter().any(|m| m == CARGO) {
+                let member = project_root;
+                for dir in member.ancestors().skip(1) {
+                    if let Some((include, exclude)) = workspaces.get(dir) {
+                        let relative = member.strip_prefix(dir)?;
+                        if include.is_match(relative) && !exclude.is_match(relative) {
+                            project_root = dir;
+                        }
+                        break;
+                    }
+                }
+            }
             if server.jvm() {
                 if let Some(gradle) = file
                     .ancestors()
@@ -304,7 +361,9 @@ impl Index {
                 }
                 continue;
             };
-            refresh |= file.ends_with(POM) || BUILDS.iter().any(|name| file.ends_with(name));
+            refresh |= file.ends_with(POM)
+                || file.ends_with(CARGO)
+                || BUILDS.iter().any(|name| file.ends_with(name));
             changes.push(Change { file, kind });
         }
         if refresh {
