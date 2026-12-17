@@ -7,18 +7,23 @@ import { ancestors, GitDirectory, socketPath } from './core/workspace.js'
 import { errorText } from './core/dispatch.js'
 import { invoke, sockets } from './core/transport.js'
 import { registry } from './registry.js'
+import { pkg } from './distribution.js'
+import { activate, Management, manage } from './management.js'
+import { presentManagement } from './cli/management.js'
 import { present, Exit } from './cli/render.js'
 import { parseLocation } from './cli/location.js'
 import type { FileReport, Invocation, Result } from './modules/code/contracts.js'
 
 const { help } = messages
 
-function parse(): Invocation | undefined {
+function parse(): Invocation | Management | undefined {
   const { values, positionals: [action, input] } = parseArgs({ allowPositionals: true, options: {
     server: { type: 'string' }, depth: { type: 'string', default: '1' }, changed: { type: 'boolean' },
     all: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }
   } })
   if (!action || action === 'help' || values.help) return
+  const local = Object.values(Management).find(name => name === action)
+  if (local) return local
   const command = Object.values(Cmd).find(name => name === action)
   if (!command || !Object.hasOwn(registry, command)) throw new Error(messages.unknownCommand + ' ' + action + '\n' + help)
   const server = values.server
@@ -91,8 +96,14 @@ async function execute(req: Invocation): Promise<Result[]> {
 
 const json = process.argv.includes('--json')
 async function main() {
+  if (process.argv.includes('--version')) {
+    console.log(json ? JSON.stringify({ version: pkg.version }) : pkg.version)
+    return Exit.ok
+  }
   const request = parse()
+  if (request !== Management.uninstall && request !== Management.update) activate()
   if (!request) { console.log(json ? JSON.stringify({ help }) : help); return Exit.ok }
+  if (typeof request === 'string') return presentManagement(await manage(request), json)
   return present(request.command, await execute(request), json)
 }
 main().then(code => process.exitCode = code, error => {

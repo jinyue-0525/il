@@ -29,17 +29,22 @@ export const Idea = {
 } as const
 
 export const Releases = {
+  temurin: '25.0.5.1',
+  temurinBuild: '2',
   jdt: '1.64.0',
   jdtBuild: '202612071418',
   lombok: '1.18.44',
   kotlin: '1.3.0',
   idea: '271.2085.0'
 } as const
-const jdtHome = join(InstallPath, 'jdtls-' + Releases.jdt)
+export const jdtHome = join(InstallPath, 'jdtls-' + Releases.jdt)
+export const managedJdk = join(InstallPath, 'temurin-' + Releases.temurin + '-' + Releases.temurinBuild)
+export const jdtMinimum = 25
 const kotlinHome = join(InstallPath, 'kotlin-analyzer-' + Releases.kotlin)
 const ideaHome = join(InstallPath, Releases.idea)
 const ideaBundle = join(ideaHome, 'intellij-server-2027.1')
 export const Binaries = {
+  javaHome: join(managedJdk, 'Contents/Home'),
   jdt: join(jdtHome, 'bin/jdtls'),
   lombok: join(InstallPath, 'lombok-' + Releases.lombok + '.jar'),
   kotlin: join(kotlinHome, Engines.kotlin),

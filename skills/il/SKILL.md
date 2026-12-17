@@ -5,6 +5,8 @@ description: 在 Java、Kotlin 或配置了 il 的其他项目中定位符号、
 
 在实际改动所在的 worktree 运行。直接执行目标命令，il 会按需启动服务并复用索引。不要在每次查询前启动或重启服务。
 
+遇到安装、依赖或版本问题时，在任意目录使用 `il --version` 和 `il doctor --json`。更新与卸载会停止共享的 il 会话，只在用户要求时执行 `il update` 或 `il uninstall`。安装说明见 [项目首页](https://github.com/jinyue-0525/il#安装与第一次查询)。
+
 默认用紧凑文本。需要多项目合并、程序读取、按服务核查结果或传递调用树时加 `--json`，一次查询即可。读取 `results[].root`、`status`、`data`、`notes` 和 `problems`。同名候选见 `candidates` 或 `data.definitions`。调用边的 `site` 是调用位置，`node.location` 是声明位置。检查变更时同时读取 `summary.unchecked` 和文件的 `reason`。
 
 | 已知信息或目标 | 最短操作 |

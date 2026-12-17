@@ -5,7 +5,12 @@ il def <位置>
 il callers | callees <方法或位置> [--depth N]
 il check --changed
 il start | status | stop    (status/stop 支持 --all)
-所有命令支持 --server ID 和 --json。位置为 路径:行:列，从 1 开始，列按 UTF-16 计。`,
+il doctor | update | uninstall
+il --version
+所有命令支持 --json。代码与服务命令支持 --server ID。位置为 路径:行:列，从 1 开始，列按 UTF-16 计。`,
+  manage: { doctor: '环境检查', update: '已更新', uninstall: '已卸载' },
+  repair: '请核对上方缺失的依赖。安装资源或 Skill 缺失时，重新执行安装命令。',
+  occupied: '安装位置已有其他文件，已保留',
   unknownCommand: '未知命令',
   badPosition: '需要位置 路径:行:列',
   changedRequired: '需要 il check --changed',

@@ -1,12 +1,17 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { Binaries, Engines, IdeaHashLength, Releases } from './modules/code/providers/jvm-config.js'
+import { Method, method, entrypoint, localBin, releaseLauncher, skills, skillSource, versionFile, versionId } from './distribution.js'
+import { runtimeJdk } from './modules/code/providers/build.js'
+import { Binaries, IdeaHashLength, Releases, managedJdk } from './modules/code/providers/jvm-config.js'
 import { messages } from './messages.js'
 
 const checksums = {
+  temurin: {
+    arm64: '248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b',
+    x64: 'b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36'
+  },
   jdt: '3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd',
   lombok: 'c6e91bfdc358bb1efb25ee185e95aaf9b600043e5f81d03bd76aefc01035bf86',
   kotlin: {
@@ -19,21 +24,36 @@ const checksums = {
   }
 }
 const { arch, platform } = process
-if (platform !== 'darwin' || (arch !== 'arm64' && arch !== 'x64')) throw new Error(messages.macOnly)
+function macArch() {
+  if (platform !== 'darwin' || (arch !== 'arm64' && arch !== 'x64')) throw new Error(messages.macOnly)
+  return arch
+}
 
 function download(url: string, file: string, checksum: string) {
   mkdirSync(dirname(file), { recursive: true })
-  execFileSync('curl', ['-fL', url, '-o', file], { stdio: 'inherit' })
-  execFileSync('shasum', ['-a', '256', '-c', '-'], { input: checksum + '  ' + file + '\n' })
+  const partial = file + '.part'
+  execFileSync('curl', ['-fsSL', '--proto', '=https', url, '-o', partial], { stdio: 'inherit' })
+  execFileSync('shasum', ['-a', '256', '-c', '-'], { input: checksum + '  ' + partial + '\n' })
+  renameSync(partial, file)
 }
 
 function link(source: string, target: string) {
   mkdirSync(dirname(target), { recursive: true })
-  execFileSync('ln', ['-sfn', resolve(source), target])
+  const existing = lstatSync(target, { throwIfNoEntry: false })
+  if (existing) {
+    const old = existing.isSymbolicLink() && resolve(dirname(target), readlinkSync(target))
+    if (old === source) return
+    const previous = existsSync(versionFile) && readFileSync(versionFile, 'utf8')
+    if (!old || !previous || !old.startsWith(previous.slice(0, previous.lastIndexOf('@')) + '/')) {
+      throw new Error(messages.occupied + ' ' + target)
+    }
+    unlinkSync(target)
+  }
+  symlinkSync(source, target)
 }
 
-const [, , mode, flag, accepted] = process.argv
-if (mode === Engines.idea) {
+export function installIdea(flag?: string, accepted?: string) {
+  const arch = macArch()
   const { idea, receipt, agreement } = Binaries
   if (!existsSync(idea)) {
     const dir = dirname(receipt)
@@ -50,7 +70,21 @@ if (mode === Engines.idea) {
     writeFileSync(receipt, hash + '\n')
   } else console.log(messages.eula(agreement, hash))
   console.log(messages.license(idea))
-} else {
+}
+
+export function install() {
+  const arch = macArch()
+  if (runtimeJdk() === Binaries.javaHome && !existsSync(Binaries.javaHome)) {
+    const cpu = arch === 'arm64' ? 'aarch64' : 'x64'
+    const { temurin, temurinBuild } = Releases
+    const url = 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-' + temurin + '%2B' + temurinBuild
+    const archive = managedJdk + '.tar.gz'
+    download(url + '/OpenJDK25U-jdk_' + cpu + '_mac_hotspot_' + temurin + '_' + temurinBuild + '.tar.gz',
+      archive, checksums.temurin[arch])
+    mkdirSync(managedJdk, { recursive: true })
+    execFileSync('tar', ['-xzf', archive, '--strip-components=1', '-C', managedJdk])
+    unlinkSync(archive)
+  }
   if (!existsSync(Binaries.jdt)) {
     const dir = dirname(dirname(Binaries.jdt))
     const archive = join(dir, 'jdtls.tar.gz')
@@ -71,8 +105,12 @@ if (mode === Engines.idea) {
     execFileSync('gzip', ['-d', archive])
     chmodSync(Binaries.kotlin, 0o755)
   }
-  link('bin/il', join(homedir(), '.local/bin/il'))
-  for (const home of [process.env.CODEX_HOME ?? join(homedir(), '.codex'), join(homedir(), '.claude')]) {
-    link('skills/il', join(home, 'skills/il'))
+  switch (method()) {
+    case Method.source: link(entrypoint, localBin); break
+    case Method.release: link(releaseLauncher, localBin); break
+    case Method.brew:
+    case Method.npm: break
   }
+  for (const target of skills) link(skillSource, target)
+  writeFileSync(versionFile, versionId)
 }

@@ -1,7 +1,6 @@
 {
-  "name": "il",
+  "name": "@jinyue-0525/il",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -12,8 +11,10 @@
   "scripts": {
     "prebuild": "node -e \"require('node:fs').rmSync(require('./tsconfig.json').compilerOptions.outDir, { recursive: true, force: true })\"",
     "build": "tsc",
-    "server": "node dist/install.js jetbrains",
-    "setup": "node dist/install.js"
+    "server": "node dist/setup.js jetbrains",
+    "setup": "node dist/setup.js",
+    "postinstall": "node -e \"if (process.env.npm_config_global === 'true') import('./dist/setup.js')\"",
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
     "@ast-grep/lang-java": "^0.0.8",
@@ -28,5 +29,21 @@
     "@types/picomatch": "^4.0.3",
     "typescript": "^7.0.2"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "description": "Local Java and Kotlin code intelligence for Codex and Claude Code",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jinyue-0525/il.git"
+  },
+  "homepage": "https://github.com/jinyue-0525/il",
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "bin/il",
+    "dist",
+    "skills/il",
+    "NOTICE",
+    "SPEC.md"
+  ]
 }

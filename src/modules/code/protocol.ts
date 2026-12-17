@@ -1,4 +1,5 @@
 import { Level } from './contracts.js'
+import { pkg } from '../../distribution.js'
 import * as LSP from 'vscode-languageserver-protocol/node'
 
 export const Features = {
@@ -13,7 +14,7 @@ export const Features = {
 export type Feature = typeof Features[keyof typeof Features]
 
 export const Progress = { method: '$/progress', begin: 'begin', end: 'end' } as const
-export const Transport = { client: { name: 'il', version: '0.1.0' }, locale: 'en', file: 'file:' } as const
+export const Transport = { client: { name: 'il', version: pkg.version }, locale: 'en', file: 'file:' } as const
 export const Timeout = { startup: 300_000, query: 90_000, diagnostics: 15_000, shutdown: 10_000 } as const
 export const Severity = {
   [LSP.DiagnosticSeverity.Error]: Level.error,

@@ -1,21 +1,36 @@
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { XMLParser } from 'fast-xml-parser'
 
-import { GradleSettings, MavenPom, JavaHome } from './jvm-config.js'
+import { Binaries, GradleSettings, MavenPom, JavaHome, jdtMinimum } from './jvm-config.js'
 const xml = new XMLParser({ parseTagValue: false, trimValues: true })
 const pom = (dir: string) => xml.parse(readFileSync(join(dir, MavenPom), 'utf8')).project
 export const hasGradle = (dir: string) => GradleSettings.some(file => existsSync(join(dir, file)))
+
+export const javaVersion = (home: string) =>
+  readFileSync(join(home, 'release'), 'utf8').split('JAVA_VERSION="')[1].split('"')[0]
+
+function systemJdk(version?: string) {
+  const result = spawnSync(JavaHome, version ? ['-v', version] : [], { encoding: 'utf8' })
+  if (result.status === 0) return result.stdout.trim()
+  return undefined
+}
+
+export function runtimeJdk() {
+  if (process.env.IL_JDT_JAVA_HOME) return process.env.IL_JDT_JAVA_HOME
+  if (existsSync(Binaries.javaHome)) return Binaries.javaHome
+  const candidates = [process.env.JAVA_HOME, systemJdk(jdtMinimum + '+')]
+  return candidates.find(home => home && existsSync(join(home, 'release')) &&
+    Number.parseInt(javaVersion(home)) >= jdtMinimum) ?? Binaries.javaHome
+}
 
 export function jdk(root: string) {
   if (process.env.IL_JAVA_HOME) return process.env.IL_JAVA_HOME
   const properties = existsSync(join(root, MavenPom)) ? pom(root).properties : undefined
   const version = properties?.['java.version'] ?? properties?.['maven.compiler.release'] ?? properties?.['maven.compiler.target']
-  if (version && !version.includes('$')) {
-    return execFileSync(JavaHome, ['-v', version], { encoding: 'utf8' }).trim()
-  }
-  return process.env.JAVA_HOME ?? execFileSync(JavaHome, { encoding: 'utf8' }).trim()
+  const requested = version && !version.includes('$') ? systemJdk(version) : undefined
+  return requested ?? process.env.JAVA_HOME ?? systemJdk() ?? runtimeJdk()
 }
 
 export function projectRoot(dirs: string[]) {

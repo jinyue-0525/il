@@ -1,0 +1,30 @@
+class Il < Formula
+  desc "Local Java and Kotlin code intelligence for coding agents"
+  homepage "https://github.com/jinyue-0525/il"
+  version "@VERSION@"
+  license "Apache-2.0"
+
+  on_arm do
+    url "https://github.com/jinyue-0525/il/releases/download/@TAG@/il-darwin-arm64.tar.gz"
+    sha256 "@ARM_SHA@"
+  end
+
+  on_intel do
+    url "https://github.com/jinyue-0525/il/releases/download/@TAG@/il-darwin-x64.tar.gz"
+    sha256 "@INTEL_SHA@"
+  end
+
+  depends_on :macos
+  depends_on "node@24"
+
+  def install
+    libexec.install Dir["*"]
+    (bin/"il").write_env_script libexec/"bin/il",
+      PATH: "#{Formula["node@24"].opt_bin}:$PATH",
+      IL_INSTALL_METHOD: "brew"
+  end
+
+  def caveats
+    "Run il doctor to provision the language servers and the Codex and Claude Code skills."
+  end
+end

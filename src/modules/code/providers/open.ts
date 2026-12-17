@@ -1,14 +1,13 @@
 import { Origin } from '../contracts.js'
 import { messages } from '../../../messages.js'
 import * as LSP from 'vscode-languageserver-protocol/node'
-import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { Jdt, Kotlin, ProjectMarkers as markers, Engines, Languages, Binaries, JavaHome, Schemes } from './jvm-config.js'
+import { existsSync, globSync } from 'node:fs'
+import { Jdt, Kotlin, ProjectMarkers as markers, Engines, Languages, Binaries, jdtHome, Schemes } from './jvm-config.js'
 import { Progress } from '../protocol.js'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { LanguageServerProvider, ServerConfig } from '../provider.js'
-import { jdk, projectRoot } from './build.js'
+import { javaVersion, jdk, projectRoot, runtimeJdk } from './build.js'
 import { javaCallSites, javaQuery, jvmAdapter } from './jvm.js'
 
 export const defaults: ServerConfig[] = [
@@ -17,6 +16,17 @@ export const defaults: ServerConfig[] = [
 ]
 
 const automatic = 'automatic'
+const vmArgs = ['-javaagent:' + Binaries.lombok, '-Djava.import.generatesMetadataFilesAtProjectRoot=false',
+  '-Xms128m', '-Xmx2g']
+const equinoxArgs = [
+  '-Declipse.application=org.eclipse.jdt.ls.core.id1', '-Declipse.product=org.eclipse.jdt.ls.core.product',
+  '-Dosgi.bundles.defaultStartLevel=4', '-Dosgi.checkConfiguration=true',
+  '-Dosgi.sharedConfiguration.area=' + join(jdtHome, 'config_mac'),
+  '-Dosgi.sharedConfiguration.area.readOnly=true', '-Dosgi.configuration.cascaded=true',
+  '-Djdk.xml.maxGeneralEntitySizeLimit=0', '-Djdk.xml.totalEntitySizeLimit=0',
+  '--add-modules=ALL-SYSTEM', '--add-opens=java.base/java.util=ALL-UNNAMED',
+  '--add-opens=java.base/java.lang=ALL-UNNAMED'
+]
 const common = {
   root: projectRoot,
   ...jvmAdapter,
@@ -40,8 +50,12 @@ export const jdtls: LanguageServerProvider = {
   schemes: [Schemes.jdt],
   launch({ root, server, cache }) {
     const sdk = jdk(root)
-    const version = readFileSync(join(sdk, 'release'), 'utf8').split('JAVA_VERSION="')[1].split('.')[0]
-    const runtime = process.env.IL_JDT_JAVA_HOME ?? execFileSync(JavaHome, ['-v', '25+'], { encoding: 'utf8' }).trim()
+    const version = javaVersion(sdk).split('.')[0]
+    const runtime = runtimeJdk()
+    const launch = server.command[0] === Binaries.jdt
+      ? [join(runtime, 'bin/java'), ...equinoxArgs, ...vmArgs, '-jar',
+          ...globSync(join(jdtHome, 'plugins/org.eclipse.equinox.launcher_*.jar'))]
+      : [...server.command, ...vmArgs.map(arg => '--jvm-arg=' + arg)]
     const settings = { java: Object.assign({
       autobuild: { enabled: false },
       symbols: { includeSourceMethodDeclarations: true },
@@ -53,9 +67,7 @@ export const jdtls: LanguageServerProvider = {
       maven: { downloadSources: false }
     }, server.settings?.java) }
     return {
-      command: [...server.command, '--jvm-arg=-javaagent:' + Binaries.lombok,
-        '--jvm-arg=-Djava.import.generatesMetadataFilesAtProjectRoot=false',
-        '--jvm-arg=-Xms128m', '--jvm-arg=-Xmx2g', '-configuration', join(cache, 'config'), '-data', join(cache, 'workspace')],
+      command: [...launch, '-configuration', join(cache, 'config'), '-data', join(cache, 'workspace')],
       env: { JAVA_HOME: runtime, ...server.env },
       settings,
       initializationOptions: {

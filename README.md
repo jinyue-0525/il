@@ -6,19 +6,65 @@
 
 ## 安装与第一次查询
 
-在 macOS 上准备 Node.js 22.18 以上版本、npm、Python 3.9 以上版本和 JDK 25。Python 用于 Eclipse 的启动器。业务项目仍使用自己的目标 JDK，Maven 或 Gradle 按仓库配置准备好。建议在可信项目中使用，导入模型会读取本机依赖缓存、运行构建工具的模型导出，并可能联网获取缺失的依赖。代码分析在本机完成。
+支持 Apple Silicon 和 Intel Mac。选择一种安装方式即可。先准备 Git，业务项目所需的 Maven、Gradle 和目标 JDK 沿用项目配置。
 
-在 il 仓库执行以下命令。
+### 一键安装
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | bash
+```
+
+脚本下载 [最新稳定版](https://github.com/jinyue-0525/il/releases/latest) 并校验 SHA-256。已有 Node.js 22.18+ 时直接使用，否则在用户目录安装独立的 Node.js 24。命令位于 `~/.local/bin/il`。若该目录不在 PATH 中，脚本会更新当前 shell 的启动文件。重新打开终端或执行 `export PATH="$HOME/.local/bin:$PATH"` 即可。
+
+### npm
+
+已有 Node.js 22.18+ 和 npm 时，直接安装 [@jinyue-0525/il](https://www.npmjs.com/package/@jinyue-0525/il)。
+
+```sh
+npm install -g @jinyue-0525/il
+il doctor
+```
+
+也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
+
+### Homebrew
+
+```sh
+brew install jinyue-0525/tap/il
+il doctor
+```
+
+[Homebrew 公式](https://github.com/jinyue-0525/homebrew-tap/blob/main/Formula/il.rb) 提供 Node.js 运行时。在首次调用时，il 会在当前用户目录中完成语言服务和 Skill 配置。
+
+### 从源码安装
+
+```sh
+git clone https://github.com/jinyue-0525/il.git
+cd il
 npm ci
 npm run build
 npm run setup
+il doctor
 ```
 
-安装器按 macOS 架构下载并校验两个默认服务和 [Lombok](https://projectlombok.org/)，置于 `~/.local/share/il`。JDT LS 通过 `-javaagent` 加载 Lombok，解析生成的 getter 等成员，不修改项目依赖。升级时重新执行 `npm run build` 和 `npm run setup`，再停止旧的 il 会话。构建会先清空 `dist`。
+从源码安装需要 Node.js 22.18+ 和 npm。构建会先清空 `dist`。命令和 Skill 链接到当前仓库，请保留仓库。
 
-安装器将命令链接到 `~/.local/bin/il`，同一份 [Skill](skills/il/SKILL.md) 链接到 `${CODEX_HOME:-~/.codex}/skills/il` 和 `~/.claude/skills/il`。请保留当前仓库。若终端找不到命令，将 `export PATH="$HOME/.local/bin:$PATH"` 加入 shell 配置。已打开的 Agent 会话可能需要重新加载 Skill。
+### 依赖和 Skill
+
+安装器将 JDT LS、[Lombok](https://projectlombok.org/) 和 kotlin-analyzer 下载到 `~/.local/share/il`，逐个校验 SHA-256。未找到能运行 JDT LS 的 JDK 25+ 时会下载独立的 Eclipse Temurin 25，不修改系统 JDK 和业务项目依赖。il 通过 Java 直接启动 Eclipse，保留 Lombok 生成成员的解析支持。
+
+[通用 Skill](skills/il/SKILL.md) 自动链接到 Codex 的 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 Claude Code 的 `~/.claude/skills/il`，两者随 il 更新。安装后可新开一个 Agent 会话。只在可信项目中使用，导入模型可能执行仓库构建工具的模型导出和依赖下载，代码分析在本机完成。
+
+### 使用与维护
+
+| 命令 | 用途 |
+| --- | --- |
+| `il --version` | 显示已安装的版本 |
+| `il doctor` | 检查当前通道、系统、Git、运行时、语言服务以及 Skill 链接 |
+| `il update` | 从原安装通道升级 CLI、语言服务版本和 Skill。源码方式执行快进拉取并重新构建 |
+| `il uninstall` | 按原安装通道移除 il、所管理的运行时与默认引擎和 Skill 链接。保留源码仓库、用户配置、索引和单独安装的 JetBrains 服务 |
+
+更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要保留索引以外的磁盘空间时，可在停止所有会话后自行清理 `~/Library/Caches/il`。切换安装方式建议先运行 `il uninstall`。
 
 切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
 
@@ -41,7 +87,7 @@ il check --changed
 | `il stop --server jdtls` | 只关闭当前项目的 Java 会话 |
 | `il stop` / `il stop --all` | 关闭当前项目或所有 il 会话，保留磁盘索引 |
 
-所有命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。索引和套接字位于 `~/Library/Caches/il`，kotlin-analyzer 还管理自己的依赖与项目模型缓存。
+代码查询和服务管理命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。索引和套接字位于 `~/Library/Caches/il`，kotlin-analyzer 还管理自己的依赖与项目模型缓存。
 
 ### 结构化结果
 
@@ -116,7 +162,7 @@ il check --changed
 | `IL_JAVA_HOME` | 项目 JDK。未指定时读取 Maven 根 POM 的 Java 版本属性，再使用 JAVA_HOME 或系统 JDK |
 | `IL_MAVEN_OFFLINE=1` | 让 JDT LS 用本地 Maven 缓存导入，不改变 kotlin-analyzer 的 Maven 导出 |
 
-环境变量在服务启动时生效。更换 JDK 或调整构建工具环境时先运行 `il stop`。若要使用可选的 JetBrains，单独执行 `npm run server`，阅读安装目录的协议，按输出由本人确认并办理授权，最后在选用它的配置中设置 `{"jetbrains":true}`。默认安装和启动不检查其授权。
+环境变量在服务启动时生效。更换 JDK 或调整构建工具环境时先运行 `il stop`。若要使用可选的 JetBrains，在源码仓库单独执行 `npm run server`，阅读安装目录的协议，按输出由本人确认并办理授权，最后在选用它的配置中设置 `{"jetbrains":true}`。默认安装和启动不检查其授权。
 
 ## 本机验证与限制
 
@@ -250,6 +296,12 @@ Agent 根据位置定位问题，对照本次改动判断归属。若工作树�
 ### 5. Codex 与 Claude Code 协作
 
 例如 Codex 修改门诊收费逻辑，Claude Code 审查影响范围。两者在同一工作目录时复用该项目索引，审查方在文件落盘后用 `il refs` 和 `il callers` 核对剩余引用与受影响入口。若分别使用不同 worktree，审查方应在包含待审改动的工作树中查询。交接时传递方法签名、相对路径和待确认的问题，无需粘贴整份源码。
+
+## 发布维护
+
+维护者更新 `package.json` 和锁文件中的版本后，推送与版本匹配的 `v*` 标签。[Release 工作流](.github/workflows/release.yml) 用锁定依赖构建 `il.tgz`、两种 macOS 架构的完整归档、SHA-256 文件和 `il.rb`。本地执行 `npm run release` 可将相同格式的产物写到 `release/`。
+
+[Tap 工作流](https://github.com/jinyue-0525/homebrew-tap/actions/workflows/update-il.yml) 每 6 小时同步最新稳定版的公式，也可手动触发。npm 首次发布需包所有者授权，后续可将 npm Trusted Publisher 绑定到本仓库的 `release.yml` 并设置仓库变量 `NPM_TRUSTED_PUBLISHING=true`，通过 GitHub OIDC 发布。
 
 ## 参考资料
 
