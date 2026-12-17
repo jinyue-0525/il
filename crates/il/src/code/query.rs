@@ -1,36 +1,45 @@
 use super::{
     Task,
     config::{JAVA_LANG, TS, VUE, VUE_LANG},
-    files,
+    files::Projects,
     pool::Service,
     symbols::{self, Hit, Point, contains, extract, merge, read, resolve},
+    typescript::{self, Unknown},
 };
 use crate::{
     cli::{Command, Report, State},
     messages as msg,
-    workspace::{file, portable, uri},
+    workspace::file,
 };
 use anyhow::{Context, Result, bail};
 use futures::future::{BoxFuture, join_all};
 use il_installer::{JAVA, KOTLIN};
 use il_lsp::{Feature, Unsupported};
-use il_symbols::{Declaration, declarations};
+use il_symbols::{NameQuery, is_type};
 use lsp_types::{
     Position, Range,
     request::{CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, Request},
 };
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     path::PathBuf,
 };
 
-const LEVELS: [&str; 5] = ["info", "error", "warning", "info", "hint"];
+/// Agents read every line, so a broad keyword lists only the closest names.
+const LISTED: usize = 50;
 const METHOD: &str = "method";
+const FIELD: &str = "field";
 struct Node {
     hit: Hit,
     site: Point,
+}
+pub(super) struct References {
+    pub sites: Vec<(Point, Option<String>)>,
+    /// The server offered sites that it could not tie to the target.
+    pub missed: bool,
+    pub unknown: Unknown,
 }
 fn values(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
@@ -42,11 +51,19 @@ async fn confirm(service: &mut Service, target: &Hit, site: &Point) -> Result<bo
     let found = resolve(service, site, Feature::Def, false).await?;
     Ok(found.len() == 1 && found[0].point == target.point)
 }
-async fn references(
+pub(super) async fn references(
     service: &mut Service,
     target: &Hit,
-) -> Result<(Vec<(Point, Option<String>)>, bool)> {
+    report: &mut Report,
+) -> Result<References> {
     let point = &target.point;
+    let mut outside = vec![];
+    let mut unknown = Unknown::default();
+    if service.id() == TS && service.session()?.has_typescript_projects() {
+        let found = resolve(service, point, Feature::Def, true).await?;
+        let declared = found.first().map_or(point, |hit| &hit.point).clone();
+        (outside, unknown) = typescript::outside(service, &declared, report).await?;
+    }
     let s = service.session()?;
     s.require(Feature::Refs)?;
     s.open(&point.uri).await?;
@@ -94,9 +111,56 @@ async fn references(
             .map(|s| s.trim().to_owned());
         hits.push((site, text));
     }
-    Ok((hits, missed))
+    let known = hits
+        .iter()
+        .map(|(site, _)| site.clone())
+        .collect::<HashSet<_>>();
+    hits.extend(
+        outside
+            .into_iter()
+            .filter(|(site, _)| site != point && !known.contains(site)),
+    );
+    Ok(References {
+        sites: hits,
+        missed,
+        unknown,
+    })
 }
-async fn direct(service: &mut Service, target: &Hit, incoming: bool) -> Result<(Vec<Node>, bool)> {
+async fn accessor_callers(
+    service: &mut Service,
+    target: &Hit,
+    report: &mut Report,
+) -> Result<(Vec<Node>, bool)> {
+    let References { sites, missed, .. } = references(service, target, report).await?;
+    let mut nodes = vec![];
+    for (site, _) in sites {
+        if let Some(hit) = symbols::at(service, &site, false).await? {
+            nodes.push(Node { hit, site });
+        }
+    }
+    Ok((nodes, missed))
+}
+async fn direct(
+    service: &mut Service,
+    target: &Hit,
+    incoming: bool,
+    report: &mut Report,
+) -> Result<(Vec<Node>, bool)> {
+    // Generated accessors have no source, so the server cannot build their hierarchy.
+    if target.accessor.is_some() {
+        return if incoming {
+            accessor_callers(service, target, report).await
+        } else {
+            Ok((vec![], false))
+        };
+    }
+    if target.kind == FIELD {
+        bail!(Unsupported(format!(
+            "{} {}",
+            msg::NO_HIERARCHY,
+            target.label(&service.project.root)
+        )))
+    }
     let s = service.session()?.clone();
     s.require(Feature::Calls)?;
     s.open(&target.point.uri).await?;
@@ -181,6 +245,13 @@ async fn direct(service: &mut Service, target: &Hit, incoming: bool) -> Result<(
             }
         }
     }
+    if incoming && service.id() == TS && s.has_typescript_projects() {
+        let References { sites, unknown, .. } = references(service, target, report).await?;
+        unknown.report(service, report);
+        let sites = sites.into_iter().map(|(site, _)| site).collect();
+        let callers = typescript::outside_callers(service, &target.point, sites)?;
+        nodes.extend(callers.into_iter().map(|(hit, site)| Node { hit, site }));
+    }
     Ok((nodes, missed))
 }
 impl Task<'_> {
@@ -204,62 +275,10 @@ impl Task<'_> {
             if mixed {
                 report.notes.push(msg::JAVA_MIXED.into())
             }
-            let results = join_all(self.items.iter().map(|p| async move {
-                let mut session = self.get(p).await;
-                let changed = changes
-                    .iter()
-                    .filter(|f| p.files.contains(*f))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let mut targets = changed
-                    .iter()
-                    .map(|f| (f.clone(), false))
-                    .collect::<Vec<_>>();
-                let mut failure = None;
-                if let Ok(service) = &mut session
-                    && p.server.jvm()
-                {
-                    match affected(service, &self.root, &changed).await {
-                        Ok(paths) => targets.extend(paths.into_iter().map(|f| (f, true))),
-                        Err(e) => failure = Some(e),
-                    }
-                }
-                let mut files = vec![];
-                for (path, dependent) in targets {
-                    let outcome = match &mut session {
-                        Ok(service) => diagnose(service, &path, &self.root).await,
-                        Err(e) => Err(anyhow::anyhow!("{e:#}")),
-                    };
-                    files.push((path, dependent, outcome));
-                }
-                (p, files, failure)
-            }))
-            .await;
-            let mut files = vec![];
-            let mut dependents = 0;
-            for (p, rows, failure) in results {
-                if let Some(e) = failure {
-                    report.problem(&p.server.id, e)
-                }
-                for (path, dependent, result) in rows {
-                    let mut row = json!({"path":portable(path.strip_prefix(&self.root).unwrap_or(&path)),"language":p.server.lang(&path),"server":p.server.id,"dependent":dependent});
-                    if dependent {
-                        dependents += 1
-                    }
-                    match result {
-                        Ok(issues) => row["issues"] = json!(issues),
-                        Err(e) => {
-                            row["reason"] = json!(format!("{e:#}"));
-                            report.problem(&p.server.id, e)
-                        }
-                    }
-                    files.push(row)
-                }
+            if self.items.iter().any(|p| p.server.id == KOTLIN) {
+                report.notes.push(msg::KOTLIN_NAMES.into())
             }
-            if dependents > 0 {
-                report.notes.push(msg::dependents(dependents))
-            }
-            report.data = json!({"files":files});
+            self.check(changes, report).await;
             return Ok(());
         }
         if command == Command::Start {
@@ -296,17 +315,27 @@ impl Task<'_> {
         {
             report.notes.push(msg::COVERAGE.into())
         }
-        let items = if let Some(pos) = point {
-            self.candidates(pos, false)
-        } else {
-            self.items
-                .iter()
-                .filter(|p| p.server.id != VUE || self.req.server.is_some())
-                .cloned()
-                .collect()
+        let (sources, others) = self
+            .items
+            .iter()
+            .filter(|p| p.server.id != VUE || self.req.server.is_some())
+            .cloned()
+            .partition::<Projects, _>(|p| p.server.parsed());
+        let mut hits = match point {
+            Some(pos) if command == Command::Source => symbols::declaration(&self.items, pos)?,
+            Some(_) => vec![],
+            None => {
+                symbols::declared(&sources, self.req.input()?, command == Command::Symbol).await?
+            }
         };
-        let mut hits = vec![];
-        let mut success = false;
+        // Servers are slow to start, so they only complete what the sources cannot answer.
+        let mut success = !hits.is_empty();
+        let items = match point {
+            Some(_) if success => vec![],
+            Some(pos) => self.candidates(pos, false),
+            None if success => others,
+            None => [sources, others].concat(),
+        };
         let tasks = items.iter().map(|p| async move {
             let mut service = self.get(p).await?;
             if let Some(pos) = point {
@@ -355,6 +384,12 @@ impl Task<'_> {
         }
         let describe = |hit: &Hit| hit.describe(&self.root);
         if command == Command::Symbol {
+            let query = NameQuery::new(self.req.input()?, true);
+            hits.sort_by_key(|hit| (query.distance(&hit.signature), !is_type(&hit.kind)));
+            if hits.len() > LISTED {
+                report.notes.push(msg::more(hits.len() - LISTED));
+                hits.truncate(LISTED)
+            }
             report.data = json!({"symbols":hits.iter().map(describe).collect::<Vec<_>>()});
             return Ok(());
         }
@@ -380,6 +415,12 @@ impl Task<'_> {
                     .iter()
                     .find(|p| hit.servers.contains(&p.server.id))
                     .context(msg::NO_ENGINE)?;
+                if let Some(range) = hit.range
+                    && let Some((text, origin)) = symbols::local(p, &hit.point.uri)?
+                {
+                    report.data = json!({"declaration":declaration,"origin":origin,"text":extract(&text,range)});
+                    return Ok(());
+                }
                 let mut service = self.get(p).await?;
                 if hit.range.is_none() && point.is_none() {
                     let mut items = resolve(&mut service, &hit.point, Feature::Def, true).await?;
@@ -402,7 +443,9 @@ impl Task<'_> {
                 for p in self.candidates(&hit.point, true) {
                     let result = async {
                         let mut s = self.get(&p).await?;
-                        references(&mut s, &hit).await
+                        let found = references(&mut s, &hit, report).await?;
+                        found.unknown.report(&s, report);
+                        Ok((found.sites, found.missed))
                     }
                     .await;
                     match result {
@@ -438,6 +481,9 @@ impl Task<'_> {
                 for p in self.candidates(&hit.point, true) {
                     let result = async {
                         let mut s = self.get(&p).await?;
+                        if p.server.id == TS && s.session()?.has_typescript_projects() {
+                            report.notes.push(msg::TS_SCOPE.into())
+                        }
                         resolve(&mut s, &hit.point, Feature::Impl, false).await
                     }
                     .await;
@@ -495,7 +541,7 @@ impl Task<'_> {
             for p in candidates {
                 let result = async {
                     let mut s = self.get(&p).await?;
-                    direct(&mut s, target, incoming).await
+                    direct(&mut s, target, incoming, report).await
                 }
                 .await;
                 match result {
@@ -537,88 +583,4 @@ impl Task<'_> {
             Ok(Some(edges))
         })
     }
-}
-
-// Body-only edits keep every declaration line, so dependents need no recheck.
-async fn affected(
-    service: &mut Service,
-    root: &std::path::Path,
-    changed: &[PathBuf],
-) -> Result<BTreeSet<PathBuf>> {
-    let mut found = BTreeSet::new();
-    for path in changed {
-        let language = service.project.server.lang(path).context(msg::NO_ENGINE)?;
-        let text = fs::read_to_string(path)?;
-        let previous = files::original(root, path)?.unwrap_or_default();
-        let current = declarations(language, &text)?;
-        let headers = |items: &[Declaration], source: &str| {
-            items
-                .iter()
-                .map(|d| {
-                    let line = source.lines().nth(d.position.line as usize);
-                    (d.owner().to_owned(), line.map(str::trim).map(str::to_owned))
-                })
-                .collect::<BTreeSet<_>>()
-        };
-        let before = headers(&declarations(language, &previous)?, &previous);
-        let after = headers(&current, &text);
-        let owners = before
-            .symmetric_difference(&after)
-            .map(|(owner, _)| owner.as_str())
-            .collect::<BTreeSet<_>>();
-        let uri = uri(path)?;
-        for d in current
-            .iter()
-            .filter(|d| d.is_type() && owners.contains(d.signature.as_str()))
-        {
-            let s = service.session()?;
-            s.open(&uri).await?;
-            let mut params = Point {
-                uri: uri.clone(),
-                position: d.position,
-            }
-            .params();
-            params["context"] = json!({"includeDeclaration":false});
-            let refs = s.request(Feature::Refs.method(), params).await?;
-            for item in values(&refs) {
-                if let Some(site) = file(&Point::from_item(item)?.uri)
-                    && service.project.files.contains(&site)
-                    && !changed.contains(&site)
-                {
-                    found.insert(site);
-                }
-            }
-        }
-    }
-    Ok(found)
-}
-
-async fn diagnose(
-    service: &Service,
-    path: &std::path::Path,
-    root: &std::path::Path,
-) -> Result<Vec<Value>> {
-    let uri = uri(path)?;
-    let diagnostics = service.session()?.diagnose(&uri).await?;
-    diagnostics
-        .iter()
-        .map(|d| {
-            let position = serde_json::from_value(d["range"]["start"].clone())?;
-            let at = Point {
-                uri: uri.clone(),
-                position,
-            };
-            let level = d["severity"].as_u64().unwrap_or_default() as usize;
-            let message = d["message"]
-                .as_str()
-                .or_else(|| d["message"]["value"].as_str())
-                .context(msg::UNAVAILABLE)?;
-            let mut issue =
-                json!({"location":at.location(root),"severity":LEVELS[level],"message":message});
-            if let Some(code) = d.get("code") {
-                issue["code"] = code.clone()
-            }
-            Ok(issue)
-        })
-        .collect()
 }

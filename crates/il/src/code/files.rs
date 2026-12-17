@@ -1,4 +1,4 @@
-use super::config::{BUILDS, CARGO, Config, GRADLE, POM, Server};
+use super::config::{BUILDS, CARGO, Config, GRADLE, PACKAGE, POM, Server};
 use crate::{
     messages as msg,
     workspace::{GIT, portable},
@@ -53,6 +53,11 @@ impl Project {
                     .next()
                     .is_some_and(|f| f.starts_with(cwd))
     }
+    /// Deleted files are no longer listed.
+    pub fn owns(&self, path: &Path) -> bool {
+        self.files.contains(path)
+            || !path.is_file() && path.starts_with(&self.root) && self.server.lang(path).is_some()
+    }
 }
 pub type Projects = Vec<Arc<Project>>;
 
@@ -75,8 +80,12 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
         .map(|f| root.join(f))
         .collect())
 }
+/// Files that differ from the last commit, including deleted ones.
 pub fn changed(root: &Path) -> Result<BTreeSet<PathBuf>> {
-    let mut files = git(root, &["diff", "--cached", "--name-only", "-z"])?;
+    let mut files = git(
+        root,
+        &["diff", "--cached", "--name-only", "--no-renames", "-z"],
+    )?;
     files.extend(git(
         root,
         &[
@@ -87,7 +96,7 @@ pub fn changed(root: &Path) -> Result<BTreeSet<PathBuf>> {
             "-z",
         ],
     )?);
-    Ok(files.into_iter().filter(|p| p.is_file()).collect())
+    Ok(files.into_iter().collect())
 }
 // Untracked files have no committed version.
 pub fn original(root: &Path, path: &Path) -> Result<Option<String>> {
@@ -152,6 +161,10 @@ struct Members {
     #[serde(default)]
     exclude: Vec<String>,
 }
+#[derive(Deserialize)]
+struct Package {
+    workspaces: Option<serde_json::Value>,
+}
 fn patterns(names: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for name in names {
@@ -185,6 +198,17 @@ fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Project
             );
         }
     }
+    // Repositories may keep malformed manifests as fixtures. Those declare no workspace.
+    let packages = files
+        .iter()
+        .filter(|p| p.ends_with(PACKAGE))
+        .filter(|p| {
+            fs::read(p).is_ok_and(|text| {
+                serde_json::from_slice::<Package>(&text).is_ok_and(|p| p.workspaces.is_some())
+            })
+        })
+        .filter_map(|p| p.parent())
+        .collect::<Vec<_>>();
     let mut projects = vec![];
     for server in &cfg.servers {
         let marked = files
@@ -193,11 +217,14 @@ fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Project
             .filter_map(|p| p.parent())
             .collect::<HashSet<_>>();
         let priority = patterns(&server.workspace_markers)?;
-        let outer = files
+        let mut outer = files
             .iter()
             .filter(|p| p.file_name().is_some_and(|f| priority.is_match(f)))
             .filter_map(|p| p.parent())
             .collect::<HashSet<_>>();
+        if server.markers.iter().any(|m| m == PACKAGE) {
+            outer.extend(&packages);
+        }
         let mut by_root = BTreeMap::new();
         for file in files {
             let Some(lang) = server.lang(file) else {
@@ -209,7 +236,7 @@ fn roots(root: &Path, files: &BTreeSet<PathBuf>, cfg: &Config) -> Result<Project
             let mut project_root = file
                 .ancestors()
                 .skip(1)
-                .find(|p| marked.contains(p))
+                .find(|p| !server.auxiliary && marked.contains(p))
                 .unwrap_or(root);
             if let Some(parent) = project_root.ancestors().find(|p| outer.contains(p)) {
                 project_root = parent;
@@ -375,6 +402,7 @@ impl Index {
             };
             refresh |= file.ends_with(POM)
                 || file.ends_with(CARGO)
+                || file.ends_with(PACKAGE)
                 || BUILDS.iter().any(|name| file.ends_with(name));
             changes.push(Change { file, kind });
         }

@@ -1,3 +1,4 @@
+mod check;
 mod config;
 #[cfg(target_os = "macos")]
 mod events;
@@ -5,7 +6,9 @@ mod files;
 mod pool;
 mod provider;
 mod query;
+mod scan;
 mod symbols;
+mod typescript;
 
 use crate::{
     cli::{Command, Query, Report, State},
@@ -135,7 +138,9 @@ impl Code {
             .filter(|p| {
                 req.matches(&p.server.id)
                     && if req.command == Command::Check {
-                        changes.iter().any(|f| p.files.contains(f))
+                        changes.iter().any(|f| p.owns(f))
+                    } else if req.command == Command::Start {
+                        p.includes(cwd) && (p.server.primary() || req.server.is_some())
                     } else if let Some(pos) = &point {
                         if let Some(f) = file(&pos.uri) {
                             p.files.contains(&f)
@@ -217,7 +222,7 @@ impl Code {
         }))
         .await;
         if req.command == Command::Check {
-            let skipped=changes.iter().filter(|f|!projects.iter().any(|p|req.matches(&p.server.id)&&p.files.contains(*f)))
+            let skipped=changes.iter().filter(|f|f.is_file()&&!projects.iter().any(|p|req.matches(&p.server.id)&&p.files.contains(*f)))
        .filter_map(|f|self.cfg.servers.iter().find(|s|req.matches(&s.id)&&s.lang(f).is_some()).map(|s|json!({
          "path":crate::workspace::portable(f.strip_prefix(&self.root).unwrap_or(f)),"server":s.id,"language":s.lang(f),"reason":msg::NO_MARKER}))).collect::<Vec<_>>();
             if !skipped.is_empty() {

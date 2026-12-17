@@ -1,59 +1,84 @@
-use super::{
-    CLASS, Declaration, ENUM, FUNCTION, INTERFACE, Kind, NAME, Source, VARIABLE,
-    VARIABLE_DECLARATION, child, walk,
-};
+use super::{Declaration, Kind, Source, VUE, changes::Contract, child, script, walk};
 use anyhow::Result;
-use lsp_types::Position;
+use lsp_types::{Position, Range};
+use std::collections::HashSet;
 
 const SCRIPT: &str = "script_element";
 const STYLE: &str = "style_element";
 const CONTENT: &str = "raw_text";
 const RULE: &str = "rule_set";
 const SELECTORS: &str = "selectors";
-const EXPORT: &str = "export_statement";
-const LEXICAL: &str = "lexical_declaration";
 
 pub(super) fn vue(text: &str) -> Result<Vec<Declaration>> {
-    let html = Source::parse(text, tree_sitter_html::LANGUAGE.into(), Position::default())?;
-    let root = html.tree.root_node();
     let mut declarations = Vec::new();
-    for block in root.named_children(&mut root.walk()) {
-        let parse = match block.kind() {
-            SCRIPT => script,
-            STYLE => styles,
-            _ => continue,
-        };
-        if let Some(body) = child(block, CONTENT) {
-            declarations.extend(parse(html.text(body), html.start(body))?);
-        }
-    }
+    blocks(text, |kind, body, start| {
+        declarations.extend(match kind {
+            SCRIPT => script::declarations(body, start),
+            STYLE => styles(body, start)?,
+            _ => Vec::new(),
+        });
+        Ok(())
+    })?;
     Ok(declarations)
 }
 
-pub(super) fn script(text: &str, origin: Position) -> Result<Vec<Declaration>> {
-    let source = Source::parse(text, tree_sitter_typescript::LANGUAGE_TSX.into(), origin)?;
-    let mut declarations = Vec::new();
-    walk(source.tree.root_node(), &mut |node| {
-        let kind = match node.kind() {
-            FUNCTION => Kind::Function,
-            "method_definition" => Kind::Method,
-            VARIABLE => Kind::Variable,
-            CLASS => Kind::Class,
-            INTERFACE => Kind::Interface,
-            ENUM => Kind::Enum,
-            "property_signature" => Kind::Property,
-            "type_alias_declaration" => Kind::Symbol,
-            _ => return,
-        };
-        if let Some(id) = node.child_by_field_name(NAME) {
-            let span = node
-                .parent()
-                .filter(|parent| matches!(parent.kind(), LEXICAL | VARIABLE_DECLARATION | EXPORT))
-                .unwrap_or(node);
-            declarations.push(source.declaration(id, span, kind, source.text(id).to_owned()));
+pub(super) fn contracts(text: &str) -> Result<Vec<Contract>> {
+    let mut found = Vec::new();
+    let mut macros = String::new();
+    scripts(VUE, text, |script, start| {
+        found.extend(script::contracts(script, start));
+        macros.push_str(&script::macros(script));
+        Ok(())
+    })?;
+    // The component itself has no name in its source. Its file position stands for it.
+    let component = Declaration {
+        name: String::new(),
+        signature: String::new(),
+        kind: Kind::Symbol.label().to_owned(),
+        position: Position::default(),
+        range: Range::default(),
+    };
+    found.push(Contract::new(component, &macros, false));
+    Ok(found)
+}
+
+fn blocks(text: &str, mut visit: impl FnMut(&str, &str, Position) -> Result<()>) -> Result<()> {
+    let html = Source::parse(text, tree_sitter_html::LANGUAGE.into(), Position::default())?;
+    let root = html.tree.root_node();
+    for block in root.named_children(&mut root.walk()) {
+        if let Some(body) = child(block, CONTENT) {
+            visit(block.kind(), html.text(body), html.start(body))?;
         }
-    });
-    Ok(declarations)
+    }
+    Ok(())
+}
+
+/// Visits each script with its position in the file. Vue components may hold two.
+pub(super) fn scripts(
+    language: &str,
+    text: &str,
+    mut visit: impl FnMut(&str, Position) -> Result<()>,
+) -> Result<()> {
+    if language == VUE {
+        blocks(text, |kind, body, start| {
+            if kind == SCRIPT {
+                visit(body, start)?;
+            }
+            Ok(())
+        })
+    } else {
+        visit(text, Position::default())
+    }
+}
+
+/// Positions of the called names.
+pub fn call_sites(language: &str, text: &str) -> Result<HashSet<Position>> {
+    let mut found = HashSet::new();
+    scripts(language, text, |script, start| {
+        found.extend(script::calls(script, start));
+        Ok(())
+    })?;
+    Ok(found)
 }
 
 pub(super) fn styles(text: &str, origin: Position) -> Result<Vec<Declaration>> {

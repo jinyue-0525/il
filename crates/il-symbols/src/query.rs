@@ -12,7 +12,7 @@ enum Search {
     Exact,
 }
 
-pub struct JvmQuery<'a> {
+pub struct NameQuery<'a> {
     input: &'a str,
     path: &'a str,
     keyword: &'a str,
@@ -20,7 +20,7 @@ pub struct JvmQuery<'a> {
     accessor: Option<(&'a str, String)>,
 }
 
-impl<'a> JvmQuery<'a> {
+impl<'a> NameQuery<'a> {
     pub fn new(input: &'a str, fuzzy: bool) -> Self {
         let (name, parameters) = split_signature(input);
         let (path, search) = match name.split_once(MEMBER) {
@@ -46,55 +46,59 @@ impl<'a> JvmQuery<'a> {
         self.accessor.as_ref().map(|(member, _)| *member)
     }
 
+    /// The short name of the declaration, or of its owner when a member is given.
+    pub fn keyword(&self) -> &'a str {
+        self.keyword
+    }
+
+    /// Whether a source can hold a match. Members are declared beside their owner.
+    pub fn mentioned(&self, text: &str) -> bool {
+        match self.search {
+            Search::Keyword => contains_keyword(text, self.keyword),
+            Search::Member | Search::Exact => text.contains(self.keyword),
+        }
+    }
+
+    /// Whether a type found by its short name belongs to the requested package.
+    pub fn accept(&self, name: &str, container: Option<&str>) -> bool {
+        let (name, _) = split_signature(name);
+        name == self.keyword
+            && (!self.path.contains(QUALIFIER)
+                || container.is_none_or(|container| {
+                    self.path.rsplit_once(QUALIFIER) == Some((container, name))
+                }))
+    }
+
+    pub fn matches(&self, declaration: &Declaration) -> bool {
+        match self.search {
+            Search::Member => match_name(&declaration.signature, self.input),
+            // Constructors repeat the name of their class.
+            _ if declaration.kind == Kind::Constructor.label() => false,
+            Search::Keyword => contains_keyword(&declaration.name, self.keyword),
+            Search::Exact => {
+                declaration.name == self.keyword && match_name(&declaration.signature, self.input)
+            }
+        }
+    }
+
+    /// Orders results: the whole name first, then names that start with it, then the rest.
+    pub fn distance(&self, signature: &str) -> u8 {
+        let (path, _) = split_signature(signature);
+        let name = path.rsplit([QUALIFIER, MEMBER]).next().unwrap_or(path);
+        let (name, keyword) = (name.to_lowercase(), self.keyword.to_lowercase());
+        match name.strip_prefix(&keyword) {
+            Some("") => 0,
+            Some(_) => 1,
+            None => 2,
+        }
+    }
+
     pub fn matches_accessor(&self, declaration: &Declaration) -> bool {
         declaration.kind == Kind::Field.label()
             && self
                 .accessor
                 .as_ref()
                 .is_some_and(|(_, field)| match_name(&declaration.signature, field))
-    }
-
-    pub fn query(&self) -> &'a str {
-        self.keyword
-    }
-
-    pub fn accept(&self, name: &str, container: Option<&str>, local: bool) -> bool {
-        let (name, _) = split_signature(name);
-        if !local
-            && self.path.contains(QUALIFIER)
-            && let Some(container) = container
-            && self.path.rsplit_once(QUALIFIER) != Some((container, name))
-        {
-            return false;
-        }
-        match self.search {
-            Search::Keyword if local => contains_keyword(name, self.keyword),
-            Search::Keyword | Search::Member | Search::Exact => name == self.keyword,
-        }
-    }
-
-    pub fn matches(&self, declaration: &Declaration, symbol_name: &str) -> bool {
-        match self.search {
-            Search::Member => match_name(&declaration.signature, self.input),
-            Search::Keyword => declaration.name == split_signature(symbol_name).0,
-            Search::Exact => {
-                declaration.name == split_signature(symbol_name).0
-                    && match_name(&declaration.signature, self.input)
-            }
-        }
-    }
-
-    pub fn fields(&self) -> bool {
-        !matches!(self.search, Search::Member)
-    }
-
-    pub fn matches_field(&self, declaration: &Declaration) -> bool {
-        declaration.kind == Kind::Field.label()
-            && match self.search {
-                Search::Keyword => contains_keyword(&declaration.name, self.keyword),
-                Search::Exact => match_name(&declaration.signature, self.input),
-                Search::Member => false,
-            }
     }
 }
 

@@ -2,15 +2,15 @@ use super::{
     config::{JAVA_LANG, KOTLIN_LANG, VUE_LANG},
     files::Project,
     pool::Service,
+    scan::{parallel, source},
 };
 use crate::{
     messages as msg,
     workspace::{ALIAS, cache, file, portable, uri},
 };
-use anyhow::{Context, Result, bail};
-use il_installer::JAVA;
+use anyhow::{Context, Result};
 use il_lsp::{Feature, Unsupported};
-use il_symbols::{Declaration, JvmQuery, declarations};
+use il_symbols::{Declaration, NameQuery, declarations};
 use lsp_types::{Position, Range};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
@@ -51,10 +51,9 @@ const DECOMPILED: [&str; 3] = [
 ];
 const SYMBOL: &str = "symbol";
 const POSITION: &str = "position";
-const FIELD: &str = "field";
 const METHOD: &str = "method";
 
-#[derive(Clone, Debug, PartialEq, Eq, Ord, PartialOrd)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
 pub struct Point {
     pub uri: String,
     pub position: Position,
@@ -135,7 +134,7 @@ impl Hit {
             accessor: None,
         }
     }
-    fn named(p: &Project, uri: &str, d: &Declaration) -> Self {
+    pub fn named(p: &Project, uri: &str, d: &Declaration) -> Self {
         let mut item = Self::new(
             p,
             Point {
@@ -146,6 +145,18 @@ impl Hit {
         item.signature = d.signature.clone();
         item.kind = d.kind.clone();
         item.range = Some(d.range);
+        item
+    }
+    pub fn module(p: &Project, uri: &str) -> Self {
+        let mut item = Self::new(
+            p,
+            Point {
+                uri: uri.into(),
+                position: Position::default(),
+            },
+        );
+        item.signature = uri.rsplit('/').next().unwrap_or_default().into();
+        item.kind = KINDS[1].into();
         item
     }
     fn accessor(p: &Project, uri: &str, field: &Declaration, name: &str) -> Self {
@@ -225,16 +236,24 @@ fn language(p: &Project, uri: &str) -> String {
         String::new()
     }
 }
+/// Text of a file on disk and where it comes from.
+pub fn local(p: &Project, uri: &str) -> Result<Option<(String, &'static str)>> {
+    let Some(path) = file(uri) else {
+        return Ok(None);
+    };
+    let origin = if path.starts_with(&p.root) {
+        "project"
+    } else {
+        "dependency"
+    };
+    Ok(Some((source(&path)?, origin)))
+}
 pub async fn read(service: &Service, uri: &str) -> Result<(String, &'static str)> {
-    if let Some(path) = file(uri) {
-        let origin = if path.starts_with(&service.project.root) {
-            "project"
-        } else {
-            "dependency"
-        };
-        return Ok((fs::read_to_string(path)?, origin));
+    let session = service.session()?;
+    if let Some((text, origin)) = local(&service.project, uri)? {
+        return Ok((session.overlaid(uri)?.unwrap_or(text), origin));
     }
-    let text = service.session()?.read_virtual(uri).await?;
+    let text = session.read_virtual(uri).await?;
     let origin = if DECOMPILED.iter().any(|s| text.starts_with(s)) {
         "decompiled"
     } else {
@@ -283,12 +302,14 @@ fn parse_tree(items: &Value, owner: &str, entries: &mut Vec<Declaration>) -> Res
     Ok(())
 }
 pub async fn outline(service: &mut Service, uri: &str) -> Result<Arc<Vec<Declaration>>> {
-    if let Some(old) = service.running()?.declarations.get(uri) {
+    let cached = file(uri).is_some_and(|f| f.starts_with(&service.project.root))
+        && service.session()?.overlaid(uri)?.is_none();
+    if cached && let Some(old) = service.running()?.declarations.get(uri) {
         return Ok(old.clone());
     }
     let lang = language(&service.project, uri);
     let mut entries = vec![];
-    if service.project.server.jvm() {
+    if service.project.server.parsed() {
         entries = declarations(&lang, &read(service, uri).await?.0)?;
     } else if service.session()?.supports(Feature::Outline) && file(uri).is_some() {
         let s = service.session()?;
@@ -300,18 +321,36 @@ pub async fn outline(service: &mut Service, uri: &str) -> Result<Arc<Vec<Declara
             )
             .await?;
         parse_tree(&tree, "", &mut entries)?;
-        if entries.is_empty() && lang == VUE_LANG {
-            entries = declarations(&lang, &read(service, uri).await?.0)?;
-        }
     }
     let entries = Arc::new(entries);
-    if file(uri).is_some_and(|f| f.starts_with(&service.project.root)) {
+    if cached {
         service
             .running()?
             .declarations
             .insert(uri.into(), entries.clone());
     }
     Ok(entries)
+}
+/// The declaration named at a position, found without a language server.
+pub fn declaration(projects: &[Arc<Project>], point: &Point) -> Result<Vec<Hit>> {
+    let Some((p, language)) = projects.iter().find_map(|p| {
+        let language = p.server.lang(&file(&point.uri)?)?;
+        p.server.parsed().then_some((p, language))
+    }) else {
+        return Ok(vec![]);
+    };
+    if let Some(whole) = whole(p, point) {
+        return Ok(vec![whole]);
+    }
+    let text = local(p, &point.uri)?
+        .map(|(text, _)| text)
+        .unwrap_or_default();
+    Ok(declarations(language, &text)?
+        .iter()
+        .find(|d| d.contains_name(point.position))
+        .map(|d| Hit::named(p, &point.uri, d))
+        .into_iter()
+        .collect())
 }
 pub async fn at(service: &mut Service, point: &Point, exact: bool) -> Result<Option<Hit>> {
     let items = outline(service, &point.uri).await?;
@@ -334,9 +373,7 @@ fn whole(p: &Project, point: &Point) -> Option<Hit> {
     if point.position != Position::default() || language(p, &point.uri) != VUE_LANG {
         return None;
     }
-    let mut hit = Hit::new(p, point.clone());
-    hit.kind = KINDS[1].into();
-    hit.signature = point.uri.rsplit('/').next()?.into();
+    let mut hit = Hit::module(p, &point.uri);
     hit.range = Some(Range::new(point.position, Position::new(u32::MAX, 0)));
     Some(hit)
 }
@@ -419,24 +456,50 @@ pub async fn resolve(
     Ok(hits)
 }
 
+/// Finds declarations in project sources without a language server.
+pub async fn declared(projects: &[Arc<Project>], input: &str, fuzzy: bool) -> Result<Vec<Hit>> {
+    let projects = projects.to_vec();
+    let input = input.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let query = NameQuery::new(&input, fuzzy);
+        let files = projects
+            .iter()
+            .flat_map(|p| p.files.iter().map(move |path| (p, path)))
+            .collect::<Vec<_>>();
+        let found = parallel(&files, |(p, path)| {
+            let text = source(path)?;
+            if !query.mentioned(&text) {
+                return Ok(vec![]);
+            }
+            let uri = uri(path)?;
+            let language = p.server.lang(path).unwrap_or_default();
+            Ok(declarations(language, &text)?
+                .iter()
+                .filter_map(|d| {
+                    if query.matches(d) {
+                        return Some(Hit::named(p, &uri, d));
+                    }
+                    let accessor = query.accessor().filter(|_| query.matches_accessor(d))?;
+                    Some(Hit::accessor(p, &uri, d, accessor))
+                })
+                .collect())
+        })?;
+        // Accessors count only when no source declares the method.
+        let (generated, written) = found
+            .into_iter()
+            .partition::<Vec<_>, _>(|hit: &Hit| hit.accessor.is_some());
+        Ok(if written.is_empty() {
+            generated
+        } else {
+            written
+        })
+    })
+    .await?
+}
+
 pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Vec<Hit>> {
-    let plan = service
-        .project
-        .server
-        .jvm()
-        .then(|| JvmQuery::new(input, fuzzy));
     let s = service.session()?;
-    let supported = s.supports(Feature::Symbols);
-    let result = if supported {
-        s.request(
-            Feature::Symbols.method(),
-            json!({"query":plan.as_ref().map_or(input,JvmQuery::query)}),
-        )
-        .await?
-    } else {
-        Value::Null
-    };
-    let symbols = result.as_array().map(Vec::as_slice).unwrap_or_default();
+    let project = service.project.clone();
     let lower = input.to_lowercase();
     let matches = |name: &str| {
         if fuzzy {
@@ -445,11 +508,25 @@ pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Ve
             name == input
         }
     };
+    // Sources are known by now. The server adds dependencies, which only match whole names.
+    let plan = project.server.jvm().then(|| NameQuery::new(input, false));
+    if project.server.parsed() && !s.has_documents() && plan.is_none() {
+        return Ok(vec![]);
+    }
+    let supported = s.supports(Feature::Symbols);
+    let result = if supported {
+        s.request(
+            Feature::Symbols.method(),
+            json!({"query":plan.as_ref().map_or(input, NameQuery::keyword)}),
+        )
+        .await?
+    } else {
+        Value::Null
+    };
+    let symbols = result.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut hits = vec![];
-    let mut accessors = vec![];
-    if !supported || symbols.is_empty() && service.project.server.document_fallback {
+    if !supported || symbols.is_empty() && project.server.document_fallback {
         s.require(Feature::Outline)?;
-        let project = service.project.clone();
         for path in &project.files {
             let uri = uri(path)?;
             for d in outline(service, &uri)
@@ -466,94 +543,54 @@ pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Ve
         let location = &sym["location"];
         let uri = location["uri"].as_str().context(msg::BAD_POSITION)?;
         let name = sym["name"].as_str().context(msg::NO_RANGE)?;
-        let local = file(uri).is_some_and(|f| f.starts_with(&service.project.root));
-        if local && file(uri).is_some_and(|f| service.project.server.lang(&f).is_none()) {
+        let container = sym["containerName"].as_str();
+        if let Some(query) = &plan {
+            if query.accept(name, container) {
+                hits.extend(
+                    outline(service, uri)
+                        .await?
+                        .iter()
+                        .filter(|d| query.matches(d))
+                        .map(|d| Hit::named(&project, uri, d)),
+                );
+            }
             continue;
         }
-        let pos = location
+        if !matches(name) {
+            continue;
+        }
+        let local = file(uri).filter(|f| f.starts_with(&project.root));
+        if local
+            .as_ref()
+            .is_some_and(|f| project.server.lang(f).is_none())
+        {
+            continue;
+        }
+        let position = location
             .get("range")
             .map(|v| serde_json::from_value::<Position>(v["start"].clone()))
             .transpose()?;
-        let container = sym["containerName"].as_str();
-        if let Some(query) = &plan {
-            if !query.accept(name, container, local) {
-                continue;
-            }
-            for d in outline(service, uri).await?.iter() {
-                if let Some(accessor) = query.accessor()
-                    && query.matches_accessor(d)
-                {
-                    accessors.push(Hit::accessor(&service.project, uri, d, accessor));
-                }
-                if !query.matches(d, name) {
-                    continue;
-                }
-                if local
-                    && d.name == name
-                    && pos.is_some_and(|p| !contains(d.range, p) && p.line != d.position.line)
-                {
-                    continue;
-                }
-                hits.push(Hit::named(&service.project, uri, d));
-            }
-        } else if matches(name) {
-            if local
-                && let Some(d) = outline(service, uri).await?.iter().find(|d| {
-                    d.name == name
-                        && pos.is_none_or(|p| p.line == d.position.line || contains(d.range, p))
-                })
-            {
-                hits.push(Hit::named(&service.project, uri, d));
-            } else if let Some(position) = pos {
-                let mut hit = Hit::new(
-                    &service.project,
-                    Point {
-                        uri: uri.into(),
-                        position,
-                    },
-                );
-                hit.kind = kind(&sym["kind"]).into();
-                hit.signature = container
-                    .filter(|s| !s.is_empty())
-                    .map_or_else(|| name.into(), |c| format!("{c}.{name}"));
-                hits.push(hit);
-            } else {
-                bail!(Unsupported(msg::NO_RANGE.into()))
-            }
-        }
-    }
-    if hits.is_empty() {
-        hits = accessors;
-    }
-    if service.id() == JAVA
-        && let Some(query) = &plan
-        && query.fields()
-        && (fuzzy || hits.is_empty())
-    {
-        if service.running()?.fields.is_none() {
-            let project = service.project.clone();
-            let fields = tokio::task::spawn_blocking(move || -> Result<_> {
-                let mut fields = Vec::new();
-                for path in &project.files {
-                    let text = fs::read_to_string(path)?;
-                    for d in declarations(JAVA_LANG, &text)?
-                        .into_iter()
-                        .filter(|d| d.kind == FIELD)
-                    {
-                        fields.push((uri(path)?, d));
-                    }
-                }
-                Ok(fields)
+        if local.is_some()
+            && let Some(d) = outline(service, uri).await?.iter().find(|d| {
+                d.name == name
+                    && position.is_none_or(|p| p.line == d.position.line || contains(d.range, p))
             })
-            .await??;
-            service.running()?.fields = Some(fields);
+        {
+            hits.push(Hit::named(&project, uri, d));
+            continue;
         }
-        let p = service.project.clone();
-        for (uri, d) in service.running()?.fields.iter().flatten() {
-            if query.matches_field(d) {
-                hits.push(Hit::named(&p, uri, d))
-            }
-        }
+        let mut hit = Hit::new(
+            &project,
+            Point {
+                uri: uri.into(),
+                position: position.ok_or_else(|| Unsupported(msg::NO_RANGE.into()))?,
+            },
+        );
+        hit.kind = kind(&sym["kind"]).into();
+        hit.signature = container
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| name.into(), |c| format!("{c}.{name}"));
+        hits.push(hit);
     }
     Ok(hits)
 }

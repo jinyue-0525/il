@@ -1,3 +1,4 @@
+use super::changes::Contract;
 use super::query::{MEMBER, QUALIFIER};
 use super::{
     CLASS, Declaration, ENUM, FUNCTION, INTERFACE, Kind, NAME, Source, VARIABLE,
@@ -32,17 +33,57 @@ struct Index<'a> {
     imports: HashMap<&'a str, &'a str>,
     path: String,
     declarations: Vec<Declaration>,
+    /// Declarations without their bodies.
+    headers: Vec<std::ops::Range<usize>>,
 }
 
-pub(super) fn declarations(source: &Source) -> Vec<Declaration> {
+fn index<'a>(source: &'a Source) -> Index<'a> {
     let mut index = Index {
         source,
         imports: HashMap::new(),
         path: String::new(),
         declarations: Vec::new(),
+        headers: Vec::new(),
     };
     index.visit_children(source.tree.root_node(), Scope::Package);
-    index.declarations
+    index
+}
+
+pub(super) fn declarations(source: &Source) -> Vec<Declaration> {
+    index(source).declarations
+}
+
+/// Strings in a header belong to annotations and do not change what it declares.
+fn unquoted(header: &str) -> String {
+    let (mut quoted, mut escaped) = (false, false);
+    header
+        .chars()
+        .filter(|c| {
+            let hidden = quoted;
+            if *c == '"' && !escaped {
+                quoted = !quoted;
+            }
+            escaped = *c == '\\' && !escaped;
+            !hidden
+        })
+        .collect()
+}
+
+pub(super) fn contracts(source: &Source) -> Vec<Contract> {
+    let Index {
+        declarations,
+        headers,
+        ..
+    } = index(source);
+    declarations
+        .into_iter()
+        .zip(headers)
+        .map(|(declaration, header)| {
+            let end = source.lines.position(header.end);
+            let required = declaration.kind == Kind::Method.label() && end == declaration.range.end;
+            Contract::new(declaration, &unquoted(&source.text[header]), required)
+        })
+        .collect()
 }
 
 pub fn java_call_sites(text: &str) -> Result<HashMap<Range, Position>> {
@@ -168,6 +209,10 @@ impl Index<'_> {
         }
         self.declarations
             .push(self.source.declaration(id, span, kind, self.path.clone()));
+        let end = self
+            .body(node)
+            .map_or(span.end_byte(), |body| body.start_byte());
+        self.headers.push(span.start_byte()..end);
         if nested_type {
             self.visit_children(node, Scope::Type);
         } else if node.kind() == FUNCTION
@@ -176,6 +221,19 @@ impl Index<'_> {
             self.visit_children(body, Scope::Local);
         }
         self.path.truncate(depth);
+    }
+
+    /// The part that other files cannot rely on.
+    fn body<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
+        node.child_by_field_name("body")
+            .or_else(|| child(node, "class_body"))
+            .or_else(|| child(node, "enum_class_body"))
+            // An expression body may define the return type.
+            .or_else(|| child(node, BODY).filter(|body| !self.source.text(*body).starts_with('=')))
+            .or_else(|| {
+                node.child_by_field_name("value")
+                    .filter(|_| node.kind() == VARIABLE)
+            })
     }
 
     fn parameters(&mut self, node: Node) {

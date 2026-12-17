@@ -2,6 +2,7 @@ use super::{
     config::{Config, TS, VUE, VUE_LANG},
     files::{Project, Projects},
     provider,
+    typescript::Modules,
 };
 use crate::{
     daemon::Progress,
@@ -46,7 +47,7 @@ struct Status {
 pub struct Running {
     pub session: Session,
     pub declarations: HashMap<String, Arc<Vec<Declaration>>>,
-    pub fields: Option<Vec<(String, Declaration)>>,
+    pub modules: Option<Modules>,
     pub vue: bool,
     _lease: File,
 }
@@ -130,7 +131,7 @@ impl Slot {
         Ok(Running {
             session,
             declarations: HashMap::new(),
-            fields: None,
+            modules: None,
             vue: p.languages.contains_key(VUE_LANG),
             _lease: lease,
         })
@@ -160,8 +161,8 @@ impl Slot {
                 for change in &changes {
                     job.declarations
                         .remove(&crate::workspace::uri(&change.file)?);
-                    if change.file.extension().is_some_and(|ext| ext == "java") {
-                        job.fields = None;
+                    if let Some(modules) = &mut job.modules {
+                        modules.forget(&change.file);
                     }
                 }
                 job.session.sync(&changes).await?;

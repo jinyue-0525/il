@@ -6,7 +6,7 @@ mod transport;
 mod web;
 
 use anyhow::{Context, Result, bail};
-pub use documents::{Change, ChangeKind};
+pub use documents::{Change, ChangeKind, Overlay};
 use lsp_server::{Message, RequestId, Response};
 use lsp_types::notification::{self as note, Notification};
 use lsp_types::request::{self as req, Request};
@@ -14,7 +14,7 @@ pub use messages::{NotReady, Unsupported};
 use parking_lot::{Mutex, RwLock};
 pub use protocol::Feature;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -23,7 +23,6 @@ use std::time::{Duration, Instant};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
-pub use web::check_plugins;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(300);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -48,6 +47,8 @@ pub struct Launch {
     pub exclude_methods: Vec<String>,
     pub files: Vec<PathBuf>,
     pub peer: Option<Session>,
+    pub managed: bool,
+    pub vue: bool,
 }
 
 impl Launch {
@@ -57,7 +58,8 @@ impl Launch {
 }
 
 enum State {
-    Importing,
+    // Holds the reason when the build model could not be loaded.
+    Importing(Option<String>),
     Ready,
     Failed(String),
     Exited(String),
@@ -74,6 +76,9 @@ struct Inner {
     pending: Mutex<HashMap<RequestId, oneshot::Sender<Response>>>,
     capabilities: RwLock<protocol::Capabilities>,
     documents: Mutex<HashMap<PathBuf, documents::Document>>,
+    settling: tokio::sync::Mutex<()>,
+    configs: RwLock<HashSet<PathBuf>>,
+    vetted: Mutex<HashSet<PathBuf>>,
 }
 
 #[derive(Clone)]
@@ -112,12 +117,15 @@ impl Session {
             pid,
             folders,
             outbox,
-            state: watch::Sender::new(State::Importing),
+            state: watch::Sender::new(State::Importing(None)),
             next_id: AtomicI32::new(1),
             ready_ms: AtomicU64::new(0),
             pending: Mutex::default(),
             capabilities: RwLock::default(),
             documents: Mutex::default(),
+            settling: tokio::sync::Mutex::default(),
+            configs: RwLock::default(),
+            vetted: Mutex::default(),
         }));
         tokio::spawn(transport::serve(
             child,
@@ -142,6 +150,13 @@ impl Session {
         if self.pyright_pull() {
             capabilities["textDocument"]["diagnostic"]["dynamicRegistration"] = Value::Bool(true);
         }
+        // Diagnostics are requested per file. Publishing them would check every opened file again.
+        if self.id() == protocol::TYPESCRIPT
+            && launch.managed
+            && let Some(document) = capabilities["textDocument"].as_object_mut()
+        {
+            document.remove(protocol::PUBLISHED);
+        }
         let params = json!({
             "processId": std::process::id(),
             "clientInfo": { "name": CLIENT, "version": env!("CARGO_PKG_VERSION") },
@@ -165,7 +180,7 @@ impl Session {
             self.0
                 .state
                 .subscribe()
-                .wait_for(|state| !matches!(state, State::Importing))
+                .wait_for(|state| !matches!(state, State::Importing(_)))
                 .await?;
         } else {
             self.imported();
@@ -193,7 +208,7 @@ impl Session {
 
     fn check_state(&self) -> Result<()> {
         match &*self.0.state.borrow() {
-            State::Importing | State::Ready => Ok(()),
+            State::Importing(_) | State::Ready => Ok(()),
             State::Failed(message) => bail!(NotReady(message.clone())),
             State::Exited(status) => {
                 bail!(NotReady(format!("{} {status}", messages::SERVER_EXITED)))
@@ -214,11 +229,20 @@ impl Session {
 
     fn imported(&self) {
         self.0.state.send_if_modified(|state| {
-            if !matches!(state, State::Importing) {
+            let State::Importing(problem) = state else {
                 return false;
-            }
-            *state = State::Ready;
+            };
+            *state = problem.take().map_or(State::Ready, State::Failed);
             true
+        });
+    }
+
+    fn import_problem(&self, message: String) {
+        self.0.state.send_if_modified(|state| {
+            if let State::Importing(problem) = state {
+                *problem = Some(message);
+            }
+            false
         });
     }
 

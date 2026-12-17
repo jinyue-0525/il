@@ -1,10 +1,9 @@
-use crate::{Feature, NotReady, Session, Unsupported, messages, protocol, providers};
+use crate::{Feature, NotReady, Session, Unsupported, messages, protocol};
 use anyhow::{Context, Result, anyhow, bail};
 use globset::{GlobBuilder, GlobMatcher};
 use lsp_types::notification::{self as note, Notification};
 use lsp_types::{
-    DidChangeWatchedFilesRegistrationOptions, FileChangeType, GlobPattern, OneOf, Position, Range,
-    TextDocumentSyncKind, WatchKind,
+    DidChangeWatchedFilesRegistrationOptions, FileChangeType, GlobPattern, OneOf, WatchKind,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -89,7 +88,25 @@ impl Watcher {
 pub struct Document {
     text: String,
     version: i32,
+    /// An overlay hides the file on disk.
+    overlaid: bool,
+    /// JDT resolves the previous content until it has validated this one.
+    stale: bool,
     report: watch::Sender<Option<Vec<Value>>>,
+}
+
+pub struct Overlay {
+    session: Session,
+    uri: String,
+    current: String,
+}
+
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        // Also covers cancelled queries. Sending only fails when the server is gone.
+        let current = std::mem::take(&mut self.current);
+        let _ = self.session.show(&self.uri, current, false);
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,7 +133,7 @@ fn path(uri: &str) -> Result<PathBuf> {
         .map_err(|_| anyhow!(messages::INVALID_FILE))
 }
 
-fn key(file: &Path) -> PathBuf {
+pub(crate) fn key(file: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(file.to_string_lossy().to_lowercase())
     } else {
@@ -187,36 +204,78 @@ impl Session {
             return Ok(());
         }
         let file = path(uri)?;
+        if self.language(&file).is_none() || !key(&file).starts_with(key(&self.0.launch.root)) {
+            return Ok(());
+        }
+        if self.0.launch.managed && self.0.launch.vue {
+            self.vet(&file)?;
+        }
+        if self.overlaid(uri)?.is_none() {
+            self.show(uri, tokio::fs::read_to_string(&file).await?, false)?;
+        }
+        self.settle().await
+    }
+
+    /// Waits until JDT knows the declarations of every changed document.
+    async fn settle(&self) -> Result<()> {
+        if self.id() != protocol::JDT {
+            return Ok(());
+        }
+        let _turn = self.0.settling.lock().await;
+        let stale = {
+            let documents = self.0.documents.lock();
+            let stale = documents.iter().filter(|(_, document)| document.stale);
+            stale.map(|(file, _)| file.clone()).collect::<Vec<_>>()
+        };
+        for file in stale {
+            self.validate(&uri(&file)?).await?;
+            if let Some(document) = self.0.documents.lock().get_mut(&file) {
+                document.stale = false;
+            }
+        }
+        Ok(())
+    }
+
+    /// Shows the server other content for a file until the returned guard is dropped.
+    pub fn overlay(&self, uri: &str, content: String, current: String) -> Result<Overlay> {
+        self.show(uri, content, true)?;
+        Ok(Overlay {
+            session: self.clone(),
+            uri: uri.into(),
+            current,
+        })
+    }
+
+    /// Content that replaces a file for now. Positions from the server refer to it.
+    pub fn overlaid(&self, uri: &str) -> Result<Option<String>> {
+        let documents = self.0.documents.lock();
+        let document = documents.get(&key(&path(uri)?));
+        Ok(document.filter(|d| d.overlaid).map(|d| d.text.clone()))
+    }
+
+    fn show(&self, uri: &str, text: String, overlaid: bool) -> Result<()> {
+        let file = path(uri)?;
         let Some(language) = self.language(&file) else {
             return Ok(());
         };
-        if !key(&file).starts_with(key(&self.0.launch.root)) {
-            return Ok(());
-        }
-        let text = tokio::fs::read_to_string(&file).await?;
         let mut documents = self.0.documents.lock();
         let name = key(&file);
-        let previous = documents.get(&name);
-        if previous.is_some_and(|doc| doc.text == text) {
+        let previous = documents.get_mut(&name);
+        let version = previous.as_ref().map_or(1, |doc| doc.version + 1);
+        if let Some(document) = previous
+            && document.text == text
+        {
+            document.overlaid = overlaid;
             return Ok(());
         }
         let uri = self.map_uri(uri, true)?;
-        let version = previous.map_or(1, |doc| doc.version + 1);
-        if let Some(old) = previous {
-            let sync = &self.0.capabilities.read().raw["textDocumentSync"];
-            let mut change = json!({"text":text});
-            if sync == &json!(TextDocumentSyncKind::INCREMENTAL)
-                || sync["change"] == json!(TextDocumentSyncKind::INCREMENTAL)
-            {
-                let mut lines = old.text.split('\n').rev();
-                let character = lines.next().unwrap_or_default().encode_utf16().count() as u32;
-                let end = Position::new(lines.count() as u32, character);
-                change["range"] = json!(Range::new(Position::default(), end));
-            }
+        let opened = documents.contains_key(&name);
+        if opened {
+            // A change without a range replaces the whole text. JDT can miscalculate ranges.
             self.notify(
                 note::DidChangeTextDocument::METHOD,
                 json!({
-                    "textDocument":{"uri":uri,"version":version},"contentChanges":[change]
+                    "textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]
                 }),
             )?;
         } else {
@@ -232,9 +291,21 @@ impl Session {
             Document {
                 text,
                 version,
+                overlaid,
+                stale: opened || overlaid,
                 report: watch::Sender::new(None),
             },
         );
+        Ok(())
+    }
+
+    pub fn hide(&self, uri: &str) -> Result<()> {
+        if self.0.documents.lock().remove(&key(&path(uri)?)).is_some() {
+            self.notify(
+                note::DidCloseTextDocument::METHOD,
+                json!({"textDocument":{"uri":self.map_uri(uri, true)?}}),
+            )?;
+        }
         Ok(())
     }
 
@@ -260,13 +331,12 @@ impl Session {
             let actual = uri(file)?;
             let uri = self.map_uri(&actual, true)?;
             if change.kind == ChangeKind::Deleted {
-                if self.0.documents.lock().remove(&key(file)).is_some() {
-                    self.notify(
-                        note::DidCloseTextDocument::METHOD,
-                        json!({"textDocument":{"uri":uri}}),
-                    )?;
-                }
-            } else if source {
+                self.hide(&actual)?;
+            } else if source
+                // JDT reads other files from disk. Opening them would cost a validation each.
+                && (self.id() != protocol::JDT
+                    || self.opened(&actual)?)
+            {
                 updated.push(actual);
             }
             events.push(json!({"uri":uri, "type":kind}));
@@ -299,6 +369,20 @@ impl Session {
     }
 
     pub async fn diagnose(&self, uri: &str) -> Result<Vec<Value>> {
+        if self.id() == protocol::JDT && !self.opened(uri)? {
+            let issues = self.inspect(uri).await;
+            // JDT validates open documents again on its own and keeps them in memory.
+            self.hide(uri)?;
+            return issues;
+        }
+        self.inspect(uri).await
+    }
+
+    fn opened(&self, uri: &str) -> Result<bool> {
+        Ok(self.0.documents.lock().contains_key(&key(&path(uri)?)))
+    }
+
+    async fn inspect(&self, uri: &str) -> Result<Vec<Value>> {
         self.open(uri).await?;
         if self.supports(Feature::Check) {
             let response = self
@@ -317,17 +401,17 @@ impl Session {
         if self.id() == protocol::TYPESCRIPT && self.has_tsserver() {
             return self.typescript_diagnostics(uri).await;
         }
-        let mut reports = {
-            let docs = self.0.documents.lock();
-            let doc = docs
-                .get(&key(&path(uri)?))
-                .context(messages::INVALID_FILE)?;
-            if self.id() == protocol::JDT {
-                doc.report.send_replace(None);
-                self.notify(providers::VALIDATE, json!({"textDocument":{"uri":uri}}))?;
-            }
-            doc.report.subscribe()
-        };
+        if self.id() == protocol::JDT {
+            self.validate(uri).await?;
+        }
+        let mut reports = self
+            .0
+            .documents
+            .lock()
+            .get(&key(&path(uri)?))
+            .context(messages::INVALID_FILE)?
+            .report
+            .subscribe();
         let mut state = self.0.state.subscribe();
         tokio::select! {
             result = timeout(DIAGNOSTIC_TIMEOUT, reports.wait_for(Option::is_some)) => {

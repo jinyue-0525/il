@@ -1,13 +1,20 @@
+mod changes;
 mod jvm;
+mod lines;
+pub mod modules;
 mod query;
+mod script;
 mod web;
 
 use anyhow::{Context, Result};
+use lines::Lines;
 use lsp_types::{Position, Range};
-use tree_sitter::{Language, Node, Parser, Point, Tree};
+use tree_sitter::{Language, Node, Parser, Tree};
 
+pub use changes::{Changes, changes, followers};
 pub use jvm::java_call_sites;
-pub use query::{JvmQuery, match_name};
+pub use query::{NameQuery, match_name};
+pub use web::call_sites;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration {
@@ -27,7 +34,13 @@ impl Declaration {
     }
 
     pub fn is_type(&self) -> bool {
-        TYPES.iter().any(|kind| kind.label() == self.kind)
+        is_type(&self.kind)
+    }
+
+    pub fn is_callable(&self) -> bool {
+        [Kind::Function, Kind::Method, Kind::Constructor]
+            .iter()
+            .any(|kind| kind.label() == self.kind)
     }
 
     pub fn owner(&self) -> &str {
@@ -41,20 +54,47 @@ impl Declaration {
     }
 }
 
-pub fn declarations(language: &str, text: &str) -> Result<Vec<Declaration>> {
-    let grammar = match language {
-        "java" => tree_sitter_java::LANGUAGE,
-        "kotlin" | "kt" | "kts" => tree_sitter_kotlin_sg::LANGUAGE,
-        "vue" => return web::vue(text),
-        "css" => return web::styles(text, Position::default()),
-        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "ts" | "tsx"
-        | "js" | "jsx" => return web::script(text, Position::default()),
-        _ => return Ok(Vec::new()),
-    };
-    let source = Source::parse(text, grammar.into(), Position::default())?;
-    Ok(jvm::declarations(&source))
+pub fn is_type(kind: &str) -> bool {
+    TYPES.iter().any(|known| known.label() == kind)
 }
 
+pub fn declarations(language: &str, text: &str) -> Result<Vec<Declaration>> {
+    if let Some(grammar) = grammar(language) {
+        return Ok(jvm::declarations(&parse(text, grammar)?));
+    }
+    match language {
+        VUE => web::vue(text),
+        "css" => web::styles(text, Position::default()),
+        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "ts" | "tsx"
+        | "js" | "jsx" => Ok(script::declarations(text, Position::default())),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Whether a text holds a name as a whole identifier.
+pub fn mentions(text: &str, name: &str) -> bool {
+    let identifier = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    !name.is_empty()
+        && text.match_indices(name).any(|(start, _)| {
+            !text[..start].ends_with(identifier)
+                && !text[start + name.len()..].starts_with(identifier)
+        })
+}
+
+/// Grammar of a JVM language.
+fn grammar(language: &str) -> Option<Language> {
+    match language {
+        "java" => Some(tree_sitter_java::LANGUAGE.into()),
+        "kotlin" | "kt" | "kts" => Some(tree_sitter_kotlin_sg::LANGUAGE.into()),
+        _ => None,
+    }
+}
+
+fn parse(text: &str, grammar: Language) -> Result<Source<'_>> {
+    Source::parse(text, grammar, Position::default())
+}
+
+const VUE: &str = "vue";
 const NAME: &str = "name";
 const CLASS: &str = "class_declaration";
 const INTERFACE: &str = "interface_declaration";
@@ -113,7 +153,7 @@ impl Kind {
 struct Source<'a> {
     text: &'a str,
     tree: Tree,
-    origin: Position,
+    lines: Lines,
 }
 
 impl<'a> Source<'a> {
@@ -121,33 +161,23 @@ impl<'a> Source<'a> {
         let mut parser = Parser::new();
         parser.set_language(&language)?;
         let tree = parser.parse(text, None).context(INCOMPLETE_PARSE)?;
-        Ok(Self { text, tree, origin })
+        Ok(Self {
+            text,
+            tree,
+            lines: Lines::new(text, origin),
+        })
     }
 
     fn text(&self, node: Node) -> &'a str {
         &self.text[node.byte_range()]
     }
 
-    // Tree-sitter measures columns in bytes. LSP measures UTF-16 code units.
-    fn position(&self, point: Point, byte: usize) -> Position {
-        let column = self.text[byte - point.column..byte].encode_utf16().count() as u32;
-        let offset = if point.row == 0 {
-            self.origin.character
-        } else {
-            0
-        };
-        Position::new(self.origin.line + point.row as u32, offset + column)
-    }
-
     fn start(&self, node: Node) -> Position {
-        self.position(node.start_position(), node.start_byte())
+        self.lines.position(node.start_byte())
     }
 
     fn range(&self, node: Node) -> Range {
-        Range::new(
-            self.start(node),
-            self.position(node.end_position(), node.end_byte()),
-        )
+        self.lines.range(node.byte_range())
     }
 
     fn declaration(&self, id: Node, node: Node, kind: Kind, signature: String) -> Declaration {

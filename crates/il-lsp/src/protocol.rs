@@ -18,6 +18,7 @@ pub const PUSH: &str = "push";
 pub const PULL: &str = "pull";
 pub const NONE: &str = "none";
 pub const DIAGNOSTIC: &str = "diagnostic";
+pub const PUBLISHED: &str = "publishDiagnostics";
 const PROVIDER: &str = "Provider";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

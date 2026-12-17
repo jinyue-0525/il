@@ -37,6 +37,7 @@
   {
     "id": "typescript-language-server",
     "package": "typescript-language-server",
+    "workspaceMarkers": ["pnpm-workspace.yaml"],
     "languages": {
       "ts": "typescript",
       "mts": "typescript",
@@ -60,11 +61,18 @@
       "typescript-language-server",
       "--stdio"
     ],
+    "initializationOptions": {
+      "maxTsServerMemory": 8192,
+      "preferences": {
+        "includePackageJsonAutoImports": "off"
+      }
+    },
     "diagnostics": "push"
   },
   {
     "id": "vue-language-server",
     "package": "vue-language-server",
+    "workspaceMarkers": ["pnpm-workspace.yaml"],
     "languages": {
       "vue": "vue"
     },
@@ -247,6 +255,7 @@
   {
     "id": "html-lsp",
     "package": "html-lsp",
+    "auxiliary": true,
     "languages": {
       "html": "html",
       "htm": "html"
@@ -268,6 +277,7 @@
   {
     "id": "css-lsp",
     "package": "css-lsp",
+    "auxiliary": true,
     "languages": {
       "css": "css",
       "scss": "scss",
@@ -284,6 +294,7 @@
   {
     "id": "json-lsp",
     "package": "json-lsp",
+    "auxiliary": true,
     "languages": {
       "json": "json",
       "jsonc": "jsonc"
@@ -317,6 +328,7 @@
   {
     "id": "yaml-language-server",
     "package": "yaml-language-server",
+    "auxiliary": true,
     "languages": {
       "yml": "yaml",
       "yaml": "yaml"
@@ -350,6 +362,7 @@
   {
     "id": "lemminx",
     "package": "lemminx",
+    "auxiliary": true,
     "languages": {
       "xml": "xml",
       "xsd": "xml",
@@ -378,6 +391,7 @@
   {
     "id": "bash-language-server",
     "package": "bash-language-server",
+    "auxiliary": true,
     "documentFallback": true,
     "languages": {
       "bash": "shellscript",
@@ -406,6 +420,7 @@
   {
     "id": "sqls",
     "package": "sqls",
+    "auxiliary": true,
     "languages": {
       "sql": "sql",
       "mysql": "sql"

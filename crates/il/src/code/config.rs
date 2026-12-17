@@ -22,6 +22,7 @@ pub const KOTLIN_LANG: &str = "kotlin";
 pub const VUE_LANG: &str = "vue";
 pub const CARGO: &str = "Cargo.toml";
 pub const POM: &str = "pom.xml";
+pub const PACKAGE: &str = "package.json";
 pub const GRADLE: [&str; 2] = ["settings.gradle", "settings.gradle.kts"];
 pub const BUILDS: [&str; 4] = [
     "build.gradle",
@@ -57,6 +58,8 @@ pub struct Server {
     #[serde(default)]
     pub document_fallback: bool,
     #[serde(default)]
+    pub auxiliary: bool,
+    #[serde(default)]
     pub exclude_methods: Vec<String>,
     #[serde(skip)]
     pub roots: GlobSet,
@@ -73,26 +76,22 @@ impl Server {
             .values()
             .all(|s| matches!(s.as_str(), JAVA_LANG | KOTLIN_LANG))
     }
+    /// il parses these sources itself and finds their declarations without the server.
+    pub fn parsed(&self) -> bool {
+        self.jvm() || matches!(self.id.as_str(), TS | VUE)
+    }
     pub fn automatic(&self) -> bool {
         self.auto_install.unwrap_or(true)
     }
     pub fn primary(&self) -> bool {
-        !matches!(
-            self.id.as_str(),
-            "json-lsp"
-                | "yaml-language-server"
-                | "lemminx"
-                | "html-lsp"
-                | "css-lsp"
-                | "bash-language-server"
-                | "sqls"
-                | VUE
-        )
+        !self.auxiliary && self.id != VUE
     }
     pub fn build(&self, path: &Path) -> bool {
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|n| self.roots.is_match(n) || self.jvm() && BUILDS.contains(&n))
+        !self.auxiliary
+            && path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| self.roots.is_match(n) || self.jvm() && BUILDS.contains(&n))
     }
 }
 

@@ -9,11 +9,18 @@ use lsp_types::notification::{self as note, Notification};
 use lsp_types::request::{ExecuteCommand, Request};
 use serde_json::{Value, json};
 
-pub const VALIDATE: &str = "java/validateDocument";
+/// Validates one file before it responds. `java/validateDocument` only queues a delayed job, which
+/// a later request cancels.
+const VALIDATE: &str = "java.project.refreshDiagnostics";
+const THIS_FILE: &str = "thisFile";
 const CONTENTS: &str = "java/classFileContents";
 const STATUS: &str = "language/status";
 const READY: &str = "ServiceReady";
 const ERROR: &str = "Error";
+const EVENT: &str = "language/eventNotification";
+const INCOMPATIBLE_JDK: u32 = 300;
+const GRADLE_FAILURE: &str = "Synchronize project ";
+const CAUSE: &str = "Caused by: ";
 const CLASSPATH_FAILURE: &str = "is not on its project's build path";
 const GENERATED: [&str; 2] = [
     "target/generated-sources/",
@@ -31,6 +38,17 @@ const JDT_SCHEME: &str = "jdt:";
 const IDEA_SCHEMES: [&str; 2] = ["jar:", "jrt:"];
 
 impl Session {
+    /// Asks JDT to validate one file. Its report arrives before this returns.
+    pub(crate) async fn validate(&self, uri: &str) -> Result<()> {
+        let (syntax_only, wait_for_edits) = (false, true);
+        self.request(
+            ExecuteCommand::METHOD,
+            json!({"command":VALIDATE,"arguments":[uri, THIS_FILE, syntax_only, wait_for_edits]}),
+        )
+        .await?;
+        Ok(())
+    }
+
     pub(crate) fn waits_for_import(&self) -> bool {
         matches!(self.id(), JDT | KOTLIN | IDEA)
             || self.0.launch.ready_progress.is_some()
@@ -56,6 +74,23 @@ impl Session {
                         .any(|path| text.replace('\\', "/").contains(path)) =>
             {
                 self.fail(messages::JAVA_CLASSPATH.into());
+            }
+            // JDT still reports ready after these failures, with an empty model.
+            (JDT, note::LogMessage::METHOD) if text.contains(GRADLE_FAILURE) => {
+                let reason = text
+                    .lines()
+                    .filter_map(|line| line.strip_prefix(CAUSE))
+                    .next_back()
+                    .or_else(|| text.lines().next())
+                    .unwrap_or_default();
+                self.import_problem(format!("{} {reason}", messages::GRADLE_IMPORT));
+            }
+            (JDT, EVENT) if params["eventType"] == INCOMPATIBLE_JDK => {
+                let data = &params["data"];
+                self.import_problem(messages::incompatible_jdk(
+                    data["message"].as_str().unwrap_or_default(),
+                    data["highestJavaVersion"].as_str().unwrap_or_default(),
+                ));
             }
             (KOTLIN, note::ShowMessage::METHOD)
                 if error

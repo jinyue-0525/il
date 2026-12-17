@@ -144,7 +144,7 @@ fn java(launch: &mut Launch, package: Option<&InstalledPackage>, cache: &Path) -
     let offline = env::var("IL_MAVEN_OFFLINE").is_ok_and(|s| s == "1");
     let java = merge(
         json!({
-           "autobuild":{"enabled":false},"symbols":{"includeSourceMethodDeclarations":true},
+           "autobuild":{"enabled":false},"edit":{"validateAllOpenBuffersOnChanges":false},
            "configuration":{"runtimes":[{"name":format!("JavaSE-{version}"),"path":sdk,"default":true}],"updateBuildConfiguration":"automatic"},
            "import":{"gradle":{"java":{"home":sdk}},"maven":{"offline":{"enabled":offline}}},
            "project":{"importOnFirstTimeStartup":"automatic"},"references":{"includeDecompiledSources":false},
@@ -246,9 +246,8 @@ pub async fn launch(
     if let Some(pkg) = &pkg {
         launch.command.splice(..1, pkg.command.iter().cloned());
         launch.env.clone_from(&pkg.env);
-        if s.id == VUE || s.id == TS && p.languages.contains_key(VUE_LANG) {
-            il_lsp::check_plugins(&p.root)?;
-        }
+        launch.managed = true;
+        launch.vue = s.id == VUE || s.id == TS && p.languages.contains_key(VUE_LANG);
     }
     ensure!(!launch.command.is_empty(), "{}", msg::MISSING_COMMAND);
     match s.id.as_str() {

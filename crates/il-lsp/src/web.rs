@@ -1,10 +1,15 @@
-use crate::{Session, Unsupported, documents::uri, messages, protocol::TYPESCRIPT};
+use crate::{
+    Session, Unsupported,
+    documents::{key, uri},
+    messages,
+    protocol::TYPESCRIPT,
+};
 use anyhow::{Context, Result, bail};
 use lsp_types::request::{ExecuteCommand, Request};
 use oxc_resolver::{ResolveOptions, Resolver, TsconfigDiscovery};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -21,7 +26,11 @@ const DIAGNOSTICS: &[&str] = &[
     "suggestionDiagnosticsSync",
 ];
 
-pub fn check_plugins(root: &Path) -> Result<()> {
+fn has_config(dir: &Path) -> bool {
+    CONFIGS.iter().any(|name| dir.join(name).is_file())
+}
+
+fn check_plugins(root: &Path) -> Result<()> {
     let resolver = Resolver::new(ResolveOptions {
         tsconfig: Some(TsconfigDiscovery::Auto),
         ..Default::default()
@@ -108,22 +117,86 @@ struct References {
 impl Session {
     pub(crate) async fn open_typescript(&self, files: &[PathBuf]) -> Result<()> {
         let root = &self.0.launch.root;
-        if CONFIGS.iter().any(|name| root.join(name).is_file()) {
-            let source = root.join(SOURCE);
-            if let Some(file) = files
-                .iter()
-                .find(|p| {
-                    p.starts_with(&source) && !p.to_string_lossy().ends_with(DECLARATION_SUFFIX)
-                })
-                .or_else(|| files.first())
+        let dirs = files
+            .iter()
+            .flat_map(|file| file.ancestors().skip(1).take_while(|d| d.starts_with(root)))
+            .collect::<BTreeSet<_>>();
+        self.0
+            .configs
+            .write()
+            .extend(dirs.into_iter().filter(|dir| has_config(dir)).map(key));
+        let (configured, inferred): (Vec<_>, Vec<_>) = files
+            .iter()
+            .partition(|file| self.typescript_project(file).is_some());
+        // Inferred projects only know open files and their dependencies.
+        for file in &inferred {
+            self.open(&uri(file)?).await?;
+        }
+        // Separate projects are loaded by the queries that need them.
+        if self.has_typescript_projects() && !has_config(root) {
+            return Ok(());
+        }
+        let source = root.join(SOURCE);
+        let main = configured.iter().find(|file| {
+            file.starts_with(&source) && !file.to_string_lossy().ends_with(DECLARATION_SUFFIX)
+        });
+        if let Some(file) = main.or(configured.first()) {
+            self.open(&uri(file)?).await?;
+        }
+        Ok(())
+    }
+
+    fn typescript_project(&self, file: &Path) -> Option<PathBuf> {
+        let configs = self.0.configs.read();
+        key(file)
+            .ancestors()
+            .skip(1)
+            .find(|dir| configs.contains(*dir))
+            .map(Path::to_owned)
+    }
+
+    /// Files by TypeScript project, limited to projects tsserver has not loaded and cannot search.
+    pub fn unloaded_projects(&self, files: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+        let mut projects = BTreeMap::<_, Vec<_>>::new();
+        if self.0.configs.read().len() < 2 {
+            return projects;
+        }
+        let loaded = self
+            .0
+            .documents
+            .lock()
+            .keys()
+            .filter_map(|file| self.typescript_project(file))
+            .collect::<HashSet<_>>();
+        for file in files {
+            if let Some(dir) = self.typescript_project(file)
+                && !loaded.contains(&dir)
             {
-                self.open(&uri(file)?).await?;
+                projects.entry(dir).or_default().push(file.clone());
             }
-        } else {
-            // Inferred projects only know open files and their dependencies.
-            for file in files {
-                self.open(&uri(file)?).await?;
-            }
+        }
+        projects
+    }
+
+    pub fn same_typescript_project(&self, a: &Path, b: &Path) -> bool {
+        self.typescript_project(a) == self.typescript_project(b)
+    }
+
+    /// tsserver rejects workspace queries until a file is open.
+    pub fn has_documents(&self) -> bool {
+        !self.0.documents.lock().is_empty()
+    }
+
+    pub fn has_typescript_projects(&self) -> bool {
+        self.0.configs.read().len() > 1
+    }
+
+    // Every opened file may make the Vue plugin evaluate another configuration.
+    pub(crate) fn vet(&self, file: &Path) -> Result<()> {
+        let dir = file.parent().context(messages::INVALID_FILE)?;
+        if !self.0.vetted.lock().contains(dir) {
+            check_plugins(dir)?;
+            self.0.vetted.lock().insert(dir.into());
         }
         Ok(())
     }
