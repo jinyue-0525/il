@@ -6,12 +6,12 @@
 
 ## 安装与第一次查询
 
-当前 Rust 版为 `0.2.0-dev.0`。**本轮未发布正式 Release、npm 或 Homebrew 版本**。请使用下方 `main` 验证构建。脚本从 GitHub API 取得对应平台最近一次成功的手动构建及摘要，已登录 GitHub CLI 时直接下载 Actions 归档，其余情况通过 [nightly.link](https://nightly.link/) 匿名下载，核对 SHA-256 后安装。构建件会过期，匿名网关也可能暂时不可用（本轮遇到 HTTP 500）。这时可使用已有的 GitHub CLI 登录态或本地归档。正式版直装不经过该网关。可用 `IL_RELEASE_DIR` 指定本机已下载的原生发行包目录。
+[il 0.2.0](https://github.com/jinyue-0525/il/releases/tag/v0.2.0) 是首个 Rust 原生正式版。下面的命令从 GitHub Release 下载当前平台的稳定版，核对 SHA-256 后安装。公开下载无需 GitHub 账号。也可使用 [Homebrew 或 npm](#构建与分发) 安装，任选一种方式即可。
 
 ### macOS · Apple Silicon / Intel
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | IL_CHANNEL=main bash
+curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | IL_CHANNEL=stable bash
 export PATH="$HOME/.local/bin:$PATH"
 il doctor
 ```
@@ -23,12 +23,14 @@ il doctor
 Windows PowerShell 5.1 或 PowerShell 7 均可。脚本会更新当前终端及用户 PATH，不需要 WSL、Git Bash 或管理员权限。
 
 ```powershell
-$env:IL_CHANNEL = 'main'
+$env:IL_CHANNEL = 'stable'
 irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
 il doctor
 ```
 
 程序在 `%LOCALAPPDATA%\il\cli\il.exe`。支持中文目录、空格、盘符和文件 URI。Windows ARM64 可尝试系统的 x64 仿真，尚未验证原生 ARM64 全链路。
+
+从预览版切换到正式版时，重新执行上方对应平台的安装命令。后续使用 `il update` 跟随稳定版。需要预览构建时可将 `IL_CHANNEL` 设为 `main`。离线安装可用 `IL_RELEASE_DIR` 指定含版本标记、平台归档和 `.sha256` 文件的目录。
 
 两端均自动安装同一份 [Agent Skill](skills/il/SKILL.md) 到 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 `~/.claude/skills/il`。新开 Agent 会话使 Skill 可见。进入项目直接执行，例如在 [Vue REPL](https://github.com/vuejs/repl/tree/59212b9) 中运行以下查询。
 
@@ -271,11 +273,11 @@ cargo build --locked --release -p il
 
 Windows 使用 `.\target\release\il.exe setup`。命令指向当前构建目录，请保留该目录。运行 `cargo fmt --all`、`cargo check --workspace` 和 `cargo clippy --workspace --all-targets -- -D warnings` 检查项目。
 
-[构建流程](.github/workflows/release.yml) 手动运行只生成验证件。版本标签构建 `il-darwin-arm64.tar.gz`、`il-darwin-x64.tar.gz`、`il-win32-x64.tar.gz`、校验值、原生版标记、Homebrew 公式和 `il.tgz`。发布仅由版本标签触发，npm 使用 Trusted Publishing，Homebrew tap 继续同步最新正式公式。正式原生版发布后才可使用下列命令。
+[构建流程](.github/workflows/release.yml) 手动运行只生成验证件。版本标签构建 `il-darwin-arm64.tar.gz`、`il-darwin-x64.tar.gz`、`il-win32-x64.tar.gz`、校验值、原生版标记、Homebrew 公式和 `il.tgz`。发布仅由版本标签触发，npm 使用 Trusted Publishing，Homebrew tap 继续同步最新正式公式。使用包管理器安装时，选择下列命令之一。
 
 ```sh
 brew install jinyue-0525/tap/il
 npm install -g @jinyue-0525/il
 ```
 
-任选一个渠道。npm 仅负责分发，须允许该可信包的 postinstall 选择本机二进制并执行 setup。安装完成后命令直接执行原生程序。项目采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)。
+npm 仅负责分发，须允许该可信包的 postinstall 选择本机二进制并执行 setup。安装完成后命令直接执行原生程序。项目采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)。
