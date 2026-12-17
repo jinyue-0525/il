@@ -1,0 +1,4 @@
+interface:
+  display_name: "il 本地代码智能"
+  short_description: "通过本机语言服务查定义、引用、实现、调用链和变更诊断"
+  default_prompt: "使用 $il 查找目标符号的声明、引用和直接调用者，指出受影响的位置。"

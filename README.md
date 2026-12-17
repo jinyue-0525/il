@@ -4,31 +4,61 @@
 
 **首版只支持 Java 和 Kotlin，默认使用完全开源的本地语言服务。** 安装、启动和日常查询都无需 JetBrains 账号、试用或商业订阅。语言服务在本机执行，不依赖云端分析 API，也不按查询次数计费。Codex 和 Claude Code 自身的模型用量另计。
 
-**接手开发**　先读 [架构规格](SPEC.md)，再按下节调整现有实现。下文区分本轮目标与后续能力，示例中的类名、路径、行号和输出仅用于说明预期行为。
+## 安装与第一次查询
 
-## 本轮架构调整
+在 macOS 上准备 Node.js 22.18 以上版本、npm、Python 3.9 以上版本和 JDK 25。Python 用于 Eclipse 的启动器。业务项目仍使用自己的目标 JDK，Maven 或 Gradle 按仓库配置准备好。建议在可信项目中使用，导入模型会读取本机依赖缓存、运行构建工具的模型导出，并可能联网获取缺失的依赖。代码分析在本机完成。
 
-保留 Node.js、TypeScript、本机 Unix Socket、现有语言适配器和跨模块查询逻辑。在当前分支上渐进调整，已完成的部分按验收标准核对，无需从头开发。保留既有命令拼写、参数、默认文本、退出码、`--server` 与 `status/stop --all` 的语义。
+在 il 仓库执行以下命令。
 
-### 实施顺序
+```sh
+npm ci
+npm run build
+npm run setup
+```
 
-| 顺序 | 从现有代码入手 | 调整后应达到的效果 |
-| --- | --- | --- |
-| P0 · 1 | `cli.ts`、`commands.ts`、`workspace.ts` | 先按命令分发，再解析项目。以 `refs` 为例串通独立参数、处理器、结构化结果和 CLI 渲染，再迁移其余命令。去掉用默认分支处理未知命令的逻辑。 |
-| P0 · 2 | `daemon.ts`、`workspace.ts`、`projects.ts` | 把可复用的工作空间、单次请求上下文和 Code 的语言会话池分开。让 Code 按需发现语言项目。通用工作空间无需导入 JVM 解析器、枚举源文件或启动 LSP。 |
-| P0 · 3 | `daemon.ts`、`session.ts` | 将全局串行队列收窄到有状态的单个资源。共享同一服务的启动过程并保持文档更新有序。让独立服务并发，状态和停止请求不会被无关查询阻塞。按活动资源回收会话。 |
-| P0 · 4 | `symbols.ts`、`provider.ts`、`providers/` | 将 JVM 签名、重载和字段索引移到对应适配器。分别判断定义、引用、大纲和调用层级能力。选定主服务和补充服务，保留结果来源并隔离解析缓存。 |
-| P1 · 5 | `projects.ts`、`session.ts` | 将逐请求的全量 `inventory()` 扫描改为工作空间复用清单、增量同步。将源码变更与 `pom.xml`、`build.gradle(.kts)`、`settings.gradle(.kts)` 等导入配置变化分开处理。 |
+安装器按 macOS 架构下载并校验两个默认服务，置于 `~/.local/share/il`。它将命令链接到 `~/.local/bin/il`，同一份 [Skill](skills/il/SKILL.md) 链接到 `${CODEX_HOME:-~/.codex}/skills/il` 和 `~/.claude/skills/il`。保留当前仓库，升级后重新构建并停止旧的 il 会话。若终端找不到命令，将 `export PATH="$HOME/.local/bin:$PATH"` 加入 shell 配置。已打开的 Agent 会话可能需要重新加载 Skill。
 
-建议将已有实现逐步归入 `src/cli/`（参数及渲染）、`src/core/`（分发、通信与工作空间）、`src/modules/code/`（LSP、符号、诊断及适配器）。以依赖方向和行为为验收依据，不要求一次搬完所有文件。
+切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
 
-### 调整完成的判断标准
+```sh
+il symbol selectUserNameById
+il refs 'UserService#selectUserNameById'
+il callers 'UserService#selectUserNameById' --depth 2 --json
+il check --changed
+```
 
-- **命令兼容**　下文 8 条命令继续支持原有调用方式。保留可直接复用的相对路径和位置。新增 `--json` 时，标准输出只含一个完整 JSON 结果，多项目也只输出一份。数据、来源、提示和未完成原因可直接读取，文本和 JSON 不分别查询服务。
-- **并发隔离**　同一工作树内，Java 冷启动期间，独立的 Kotlin 定位和 `il status` 可以返回。重复请求不会拉起两个相同服务。停止指定服务不会同时停止另一个服务。不同 worktree 不串用文档或索引。
-- **能力独立**　只有定义跳转能力的标准服务仍能处理位置形式的 `il def`。缺少大纲时允许只返回声明位置。多服务合并时，一个服务失败不会抹掉其他已确认的结果。
-- **状态新鲜度**　重复查同一符号不逐个读取全仓文件状态。外部编辑、新增、删除源文件后能看到变更。依赖配置变化后能刷新或明确提示需要重新导入。
-- **交接一致**　保持 CLI 帮助、本文档和 `skills/il/SKILL.md` 与实际命令一致。按项目规则区分已确认和未验证的行为，不把设计示例当作运行结果。
+已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。虚拟源码 URI 连同行列整体加单引号传给 `source`。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
+
+### 服务管理
+
+| 命令 | 作用 |
+| --- | --- |
+| `il start` | 预热当前项目的相关服务，正常查询按需启动 |
+| `il status` | 查看 PID、就绪耗时、启动状态和能力 |
+| `il status --all` | 查看所有 il 工作空间 |
+| `il stop --server jdtls` | 只关闭当前项目的 Java 会话 |
+| `il stop` / `il stop --all` | 关闭当前项目或所有 il 会话，保留磁盘索引 |
+
+所有命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。索引和套接字位于 `~/Library/Caches/il`，kotlin-analyzer 还管理自己的依赖与项目模型缓存。
+
+### 结构化结果
+
+`--json` 将同一次查询输出为一个对象。顶层 `command`、`code`、`results` 表示命令、退出码和项目结果。诊断另含 `summary`。每个项目记录 `root`、`status` 和适用的 `data`、`candidates`、`notes`、`problems`。位置对象使用 `path`、`line`、`column`，其中 `path` 可以是原始 URI。符号、引用和调用边保留 `servers`。调用边的 `site` 是调用位置，`node.location` 是节点位置，`cycle` 表示回环，`boundary` 表示项目外依赖。
+
+| 状态 | 如何理解 |
+| --- | --- |
+| `ok` / `empty` | 查询已完成或在已查询范围内无匹配。仍需留意 `notes` 中的覆盖限制 |
+| `ambiguous` | 多个候选，按签名或位置选择 |
+| `partial` | 部分服务或文件未完成，保留成功部分并列出原因 |
+| `unsupported` / `not-ready` / `failed` | 分别表示能力缺失、未就绪或执行失败 |
+
+退出码 0 表示查询完成，包括已确认的零引用。1 表示未定位到目标、存在歧义或诊断发现错误。2 表示参数、服务、导入或部分执行失败。一种语言没有完成任何文件的诊断时，对应错误和警告计数是 `null`。默认文本把覆盖提示写到标准错误，便于管道使用。
+
+### 代码与扩展
+
+[架构规格](SPEC.md) 定义模块边界。入口 [cli.ts](src/cli.ts) 先识别命令，再由命令决定是否发现项目。[注册表](src/registry.ts) 关联输入、处理器和结构化结果。[core](src/core) 只管理请求、工作空间、资源生命周期和 Unix Socket，语言适配和文件清单归 [Code](src/modules/code)。声明签名、字段和方法范围由 JVM 适配器使用 Tree-sitter 语法树补充。引用、实现和调用边来自语言服务。两个 Agent 可以同时查询不同服务，同一服务内按顺序同步文档。
+
+增加命令时在所属模块声明输入、输出与处理器，在注册表绑定标识，在 CLI 增加参数和渲染。标准 LSP 先用配置接入。需要专有就绪信号或虚拟源码协议时实现 [LanguageServerProvider](src/modules/code/provider.ts)。本项目代码采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)，单独安装的服务保留各自许可证。
 
 ### 后续扩展范围
 
@@ -51,42 +81,69 @@
 
 其他语言沿用 `servers` 配置与 [语言适配器边界](SPEC.md#代码智能与语言扩展)。首版不预装其他语言服务。
 
-## 默认开源引擎的验收依据
+### 配置示例
 
-先在 macOS 上分别打通 Java 和 Kotlin 的跨模块查询，再核实混合项目的双向导航。默认路径须能在没有安装 IntelliJ Server、没有 JetBrains 授权的环境中独立工作。JetBrains 的验证单独记录，不是首版开源方案的前置条件。
+默认无需配置。以下内容等价于启用开源服务，并将空闲时间设为 15 分钟。
 
-### 准备工作
+```json
+{
+  "jetbrains": false,
+  "idleSeconds": 900
+}
+```
 
-- 工作目录为 `/Users/yue/Documents/yue/il`。待分析项目优先选择已有的 Java/Kotlin 混合多模块仓库。Maven 项目以聚合 `pom.xml` 所在目录为根，Gradle 项目以 `settings.gradle` 或 `settings.gradle.kts` 所在目录为根。若只有单语言项目，分开记录结果，混合场景标为未验证。
-- 阅读目标仓库的 `AGENTS.md` 和 `agent.local-yue.md`（如有），查看 `git status`。保留现有改动，不改业务源码，不运行项目测试。
-- 在 Java 和 Kotlin 中各选一个方法，确认已知调用、接口实现和第三方依赖用法，记下相对路径及行号作为比对依据。优先选有同名方法或重载的例子。
+服务条目按 `id` 覆盖同名配置。可指定 `env`、`settings`、`initializationOptions`。启动命令为可执行文件和参数组成的数组，使用标准输入输出。以下是已实测的备选 [pepegar/ktlsp](https://github.com/pepegar/ktlsp) 接法，需先将对应可执行文件放入 PATH。将配置保存到单独文件，再用 `IL_CONFIG=/绝对路径/ktlsp.json il refs 'Book#label'` 临时切换。`readyProgress` 等待指定的 LSP 进度令牌结束。通用服务未配置该信号时以初始化完成为协议就绪点，无法推断其内部索引进度。
 
-### 执行步骤
+```json
+{
+  "disabled": ["jdtls", "kotlin-analyzer"],
+  "servers": [{
+    "id": "ktlsp",
+    "command": ["ktlsp"],
+    "languages": { "java": "java", "kt": "kotlin" },
+    "markers": [".git", "settings.gradle", "settings.gradle.kts"],
+    "readyProgress": "ktlsp/index"
+  }]
+}
+```
 
-1. **准备 Java 服务。** 记录 JDT LS 版本、启动它的 JDK 和业务项目的目标 JDK。按所选 JDT LS 版本配置运行环境，保留项目原有语言级别。为工作树分配独立的 JDT LS 数据目录。
-2. **准备 Kotlin 服务。** 记录 kotlin-analyzer 版本和项目导入方式。核对 Gradle 或 Maven 模块、源码目录与依赖是否可见。选择一个 Kotlin 顶层函数和一个类方法作为查询目标。
-3. **分别建立 LSP 会话。** 以实际项目根目录设置 `rootUri` 和 `workspaceFolders`，完成 `initialize` 和 `initialized`，处理配置请求，分别记录每个服务提供的符号、引用、实现、调用层级及诊断能力。
-4. **确认项目可查询。** 用已知的跨模块引用判断索引是否可用。协议握手完成只表示可以通信。分别记录两个服务的就绪时间，再从 Java 和 Kotlin 各选一个跨语言调用点作双向查询。
-5. **在同一会话中连续查询。** 通过 `textDocument/didOpen` 打开目标文件。协议坐标从 0 开始，列按协商的字符编码计算。报告中的行列统一从 1 开始。按服务记录进程 PID，确认重复查询复用了对应实例。
+| 环境变量 | 用途 |
+| --- | --- |
+| `IL_CONFIG` | 选择用户控制的配置文件，可为不同项目指定不同配置 |
+| `IL_JDT_JAVA_HOME` | JDT LS 运行时，默认从 macOS 查找 JDK 25 或更高版本 |
+| `IL_JAVA_HOME` | 项目 JDK。未指定时读取 Maven 根 POM 的 Java 版本属性，再使用 JAVA_HOME 或系统 JDK |
+| `IL_MAVEN_OFFLINE=1` | 让 JDT LS 用本地 Maven 缓存导入，不改变 kotlin-analyzer 的 Maven 导出 |
 
-### 交付标准
+环境变量在服务启动时生效。更换 JDK 或调整构建工具环境时先运行 `il stop`。若要使用可选的 JetBrains，单独执行 `npm run server`，阅读安装目录的协议，按输出由本人确认并办理授权，最后在选用它的配置中设置 `{"jetbrains":true}`。默认安装和启动不检查其授权。
 
-| 验证项 | 操作 | 应交回的证据 |
+## 本机验证与限制
+
+2026-12-17 在 macOS 27.0.1 arm64、Node 26.10.0 上实测。JDT LS 1.64.0 使用 Corretto 25，项目 JDK 17。kotlin-analyzer 1.3.0 使用 Maven 或 Gradle 导出模型。运行时均使用 stdio、实际根目录 URI、工作区列表与 UTF-16。Java 等待 `ServiceReady`，Kotlin 等待 `kotlin-analyzer/ready/` 对应的进度开始。两者均提供符号、定义、引用、实现、调用层级。Java 推送诊断，Kotlin 拉取诊断。
+
+| 工作区 | 首次及重复查询 | 稳定后服务进程 RSS |
 | --- | --- | --- |
-| 默认引擎 | 不配置 JetBrains，分别查询 Java、Kotlin 和混合项目 | 列出实际处理请求的服务。全程无需下载、启动或激活 JetBrains |
-| 跨模块引用 | 对接口方法发起 `textDocument/references`，排除声明本身 | 命中已知调用的文件和行号，说明是否混入无关同名方法 |
-| 双向跨语言导航 | 从 Java 调用点跳到 Kotlin 声明，再从 Kotlin 调用点跳到 Java 声明，分别反查引用 | 分方向记录调用点、声明及实现位置，区分源码、编译产物和未解析的引用 |
-| 接口实现 | 对接口或方法发起 `textDocument/implementation` | 返回已知实现类及位置 |
-| 第三方 JAR | 对依赖中的类型发起 `textDocument/definition` | 记录实际返回的 URI 类型、目标类名，并区分能定位和能读取源码或反编译内容 |
-| 代码诊断 | 使用服务器支持的拉取或推送诊断 | 给出一条已知错误的位置和消息。项目无现成错误时，可仅在 LSP 内存文档中引入未定义符号，再恢复原文确认诊断消失 |
-| 外部文件同步 | 在独立临时工作区中分别修改 `.java` 和 `.kt` 文件，再查询同一符号 | 分别记录新结果何时可见，区分自动感知、客户端重读后发送 `didChange`、必须重启三种情况 |
-| 资源与延迟 | 记录首次启动到跨模块查询可用的耗时，再在同一会话重复该查询 | 首次就绪耗时、连续查询耗时、索引稳定后服务进程的常驻内存，注明是否已有索引缓存 |
+| 真实 Java Maven 多模块 | 新 JDT 数据目录，已有 Maven 缓存并启用离线导入。PID 80834 导入 9.11 秒，首次跨模块 CLI 19.75 秒，重复 198 毫秒 | 约 1.38 GiB |
+| 真实 Kotlin Android Gradle | 首次导出及索引 18.87 秒。复用模型后 PID 80884 就绪 434 毫秒，首次 CLI 814 毫秒，重复 77 毫秒 | 约 42 MiB |
+| 独立 Java Gradle 双模块 | 新数据目录首次跨模块 CLI 8.12 秒，定位到 `Renderer.java:12:26` | 未单独采样 |
+| 独立 Java/Kotlin Maven 双模块 | 新 JDT 数据目录到首次引用 4.21 秒，重复请求 39–48 毫秒。Kotlin 首次含 Maven 依赖下载 53.77 秒，重复请求约 1 毫秒 | 暖会话约 919 MiB 和 27 MiB |
 
-### 收尾与回报
+CLI 时间包含进程、传输与渲染。协议请求时间来自同一会话的连续调用。RSS 是单次采样，不含 Gradle、Maven、Node 进程和峰值。语言服务报告就绪后，第一次语义查询仍可能等待索引。
 
-优先复用现有工具。若确需临时客户端，放在 `/tmp/tools/il-lsp/`，用完仅清理本次创建的临时目录。正常发送 `shutdown` 和 `exit`，只关闭本次启动的服务。不要把服务器发行包、索引、业务源码或原始日志放进 `il`。
+- **Java**　接口 `UserService.java:21:12` 找到另一模块的 `UserNameTranslationImpl.java:23:32`，实现为 `SysUserServiceImpl.java:636:19`。临时项目中的递归调用能标记并终止分支。
+- **Kotlin**　`WebBook.kt:66:17` 反查到 `32:21`、`63:16`。独立项目中顶层函数 `Label.kt:6:5` 反查到另一模块的 `Book.kt:4:61`。接口 `Label#label` 找到 Kotlin 与 Java 两个实现。
+- **混合项目**　`Book.kt:4:54` 指向 `Title.java:6:12` 的 String 重载，另一个 Int 调用指向 `9:12`。调用者可沿 Java 接口到 Kotlin 方法再到顶层函数。反方向的 `Printer.java:19:21` 调用未编译的 Kotlin 类时，JDT LS 未定位到声明，kotlin-analyzer 也没有收录该 Java 调用。Java 诊断可能出现 `Book cannot be resolved to a type`。不能据此排除 Java 入口。
+- **源码**　Java 和 Kotlin 都定位到 Commons Lang 3.17.0 的 `StringUtils.capitalize`，分别经 `jdt://` 和 `kotlin-analyzer-library://` 读到源码第 537 行，`source` 只输出对应方法。无源码时依赖服务能否提供反编译内容。Kotlin 标准库的 `trim()` 曾跳到带谓词参数的重载，依赖重载需对照调用签名。
+- **修改与诊断**　独立工作区中外部修改两种语言的已打开文件，单靠磁盘改写仍是旧引用，重读并发送 `didChange` 后下一次请求可见。新增和删除文件也已验证。Java 的 `Printer.java:9:28` 报未定义方法 `capitalizeMissing`，Kotlin 的 `Book.kt:6:29` 报 `syntax error`，恢复后对应错误消失。Kotlin 诊断较保守，实测有类型不匹配未报。缺少 JDT LS 时保留 Kotlin 结果并列出未检查的 Java 文件。
+- **并发**　并发首查共用一组服务。Java 索引期间 Kotlin 定位 79 毫秒，状态查询正常。单独停止 Java 不影响 Kotlin PID。改动 POM 后两个服务分别在下次使用时重新导入。worktree 按真实路径隔离，本次未单独建立第二个 worktree 验证。
+- **其他引擎**　pepegar/ktlsp 0.1.0 能反查到上述 Java 调用，但定义返回接口与实现两个候选，调用层级仍漏掉 Java 调用者。[winlogon/ktlsp](https://codeberg.org/winlogon/ktlsp) 只调研了协议与源码。JetBrains 可选路径未接受协议或激活，未做语义验收。
 
-交接时记录服务器版本、项目 JDK、项目结构和启动条件。按 Java、Kotlin 和混合项目分别标明通过、失败或未验证，附实际取得的证据。遇到阻塞时写明卡在哪一步，保留原始错误的脱敏摘要。
+## 常见问题
+
+**为什么第一次查询慢？** 首次导入可能下载依赖。用 `il status` 区分索引中、就绪和失败。若 Maven 或 Gradle 导入失败，检查项目 JDK、仓库网络和缓存。默认查询无需打开编辑器。导入不主动调用项目的编译和测试命令。
+
+**为何查不到文件或最新修改？** 从聚合 POM 或 Gradle settings 所在目录运行。首次建立清单后使用文件系统事件增量同步。常用构建描述变更会让对应 JVM 会话在下次查询时重新导入。若仓库生成了新的源码目录、发生大规模切换或文件系统漏报，用 `il stop` 后再查。用户之前未保存到磁盘的编辑不可见。
+
+**如何报告不完整的结果？** 请保留 `notes` 和 `problems`，注明服务、方向和未检查文件。调用树只沿服务给出的直接调用展开，项目外依赖作为边界。反射、代理和配置路由需要额外的运行证据。
 
 ## 8 条代码命令的兼容约定
 

@@ -1,0 +1,31 @@
+{
+  "name": "il",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "il": "bin/il"
+  },
+  "scripts": {
+    "build": "tsc",
+    "server": "node dist/install.js jetbrains",
+    "setup": "node dist/install.js"
+  },
+  "dependencies": {
+    "@ast-grep/lang-java": "^0.0.8",
+    "@ast-grep/lang-kotlin": "^0.0.8",
+    "@ast-grep/napi": "^0.51.4",
+    "fast-xml-parser": "^5.12.1",
+    "picomatch": "^4.0.7",
+    "vscode-languageserver-protocol": "^3.18.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/picomatch": "^4.0.3",
+    "typescript": "^7.0.2"
+  },
+  "license": "Apache-2.0"
+}

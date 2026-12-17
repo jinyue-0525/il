@@ -1,0 +1,11 @@
+Portions adapted under the Apache License 2.0 (LICENSE)
+
+JetBrains/intellij-lsp.nvim (4b10f7a), Copyright 2026 JetBrains s.r.o.
+https://github.com/JetBrains/intellij-lsp.nvim
+Platform manifest, launcher, import state, call hierarchy and library document handling adapted for macOS shell and Node.js.
+
+shelajev/ij-lsp-sbx-kit (bf5fecb)
+https://github.com/shelajev/ij-lsp-sbx-kit
+LSP workspace setup, document synchronization and read-only request handling adapted from daemon.js to TypeScript.
+
+The IntelliJ Server distribution is downloaded separately from JetBrains and is governed by the agreement bundled with it.
