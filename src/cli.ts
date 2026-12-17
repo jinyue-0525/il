@@ -8,7 +8,8 @@ import { errorText } from './core/dispatch.js'
 import { invoke, sockets } from './core/transport.js'
 import { registry } from './registry.js'
 import { present, Exit } from './cli/render.js'
-import type { FileReport, Invocation, Place, Result } from './modules/code/contracts.js'
+import { parseLocation } from './cli/location.js'
+import type { FileReport, Invocation, Result } from './modules/code/contracts.js'
 
 const { help } = messages
 
@@ -28,12 +29,7 @@ function parse(): Invocation | undefined {
   }
   if (!input) throw new Error(help)
   if (command === Cmd.symbol) return { command, server, input: { keyword: input } }
-  const match = input.match(/^(.+):(\d+):(\d+)$/)
-  let position: Place | undefined
-  if (match) {
-    const [, path, line, column] = match
-    position = { path, line: Number(line), column: Number(column) }
-  }
+  const position = parseLocation(input)
   if (command === Cmd.def) {
     if (!position) throw new Error(messages.badPosition)
     return { command, server, input: { position } }

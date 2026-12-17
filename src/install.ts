@@ -8,6 +8,7 @@ import { messages } from './messages.js'
 
 const checksums = {
   jdt: '3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd',
+  lombok: 'c6e91bfdc358bb1efb25ee185e95aaf9b600043e5f81d03bd76aefc01035bf86',
   kotlin: {
     arm64: '18c09201db8f47b4b10e958b3413c9c6427de8f4cadb180d08ee85e1988c2e35',
     x64: '922f07ef0ade7350c72104493e863f640b451edfe957411ce3ac3bf184b7fd95'
@@ -57,6 +58,10 @@ if (mode === Engines.idea) {
     download(url + '/jdt-language-server-' + Releases.jdt + '-' + Releases.jdtBuild + '.tar.gz', archive, checksums.jdt)
     execFileSync('tar', ['-xzf', archive, '-C', dir])
     unlinkSync(archive)
+  }
+  if (!existsSync(Binaries.lombok)) {
+    const url = 'https://repo.maven.apache.org/maven2/org/projectlombok/lombok/' + Releases.lombok
+    download(url + '/lombok-' + Releases.lombok + '.jar', Binaries.lombok, checksums.lombok)
   }
   if (!existsSync(Binaries.kotlin)) {
     const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64'

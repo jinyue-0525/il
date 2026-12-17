@@ -10,6 +10,7 @@
     "il": "bin/il"
   },
   "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync(require('./tsconfig.json').compilerOptions.outDir, { recursive: true, force: true })\"",
     "build": "tsc",
     "server": "node dist/install.js jetbrains",
     "setup": "node dist/install.js"

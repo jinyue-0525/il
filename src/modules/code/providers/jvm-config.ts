@@ -31,6 +31,7 @@ export const Idea = {
 export const Releases = {
   jdt: '1.64.0',
   jdtBuild: '202612071418',
+  lombok: '1.18.44',
   kotlin: '1.3.0',
   idea: '271.2085.0'
 } as const
@@ -40,6 +41,7 @@ const ideaHome = join(InstallPath, Releases.idea)
 const ideaBundle = join(ideaHome, 'intellij-server-2027.1')
 export const Binaries = {
   jdt: join(jdtHome, 'bin/jdtls'),
+  lombok: join(InstallPath, 'lombok-' + Releases.lombok + '.jar'),
   kotlin: join(kotlinHome, Engines.kotlin),
   idea: join(ideaBundle, 'bin/intellij-server'),
   router: join(ideaBundle, 'bin/lsp-router'),

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { Jdt, Kotlin, ProjectMarkers as markers, Engines, Languages, Binaries, JavaHome, Schemes } from './jvm-config.js'
 import { Progress } from '../protocol.js'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { LanguageServerProvider, ServerConfig } from '../provider.js'
 import { jdk, projectRoot } from './build.js'
@@ -30,6 +30,10 @@ const common = {
 
 export const jdtls: LanguageServerProvider = {
   ...common,
+  availability(project) {
+    if (!existsSync(Binaries.lombok)) return messages.install(Languages.java, basename(Binaries.lombok))
+    return common.availability(project)
+  },
   diagnosticCoverage: messages.javaMixed,
   symbolQuery: javaQuery,
   callSites: javaCallSites,
@@ -49,7 +53,8 @@ export const jdtls: LanguageServerProvider = {
       maven: { downloadSources: false }
     }, server.settings?.java) }
     return {
-      command: [...server.command, '--jvm-arg=-Djava.import.generatesMetadataFilesAtProjectRoot=false',
+      command: [...server.command, '--jvm-arg=-javaagent:' + Binaries.lombok,
+        '--jvm-arg=-Djava.import.generatesMetadataFilesAtProjectRoot=false',
         '--jvm-arg=-Xms128m', '--jvm-arg=-Xmx2g', '-configuration', join(cache, 'config'), '-data', join(cache, 'workspace')],
       env: { JAVA_HOME: runtime, ...server.env },
       settings,

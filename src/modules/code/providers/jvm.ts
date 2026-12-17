@@ -22,7 +22,7 @@ const syntax = {
   identifier: 'simple_identifier', variable: 'variable_declarator', field: 'field_declaration',
   classParameter: 'class_parameter', enumConstant: 'enum_constant', property: 'property_declaration',
   constructor: 'constructor_declaration', method: 'method_declaration', function: 'function_declaration',
-  variadic: 'spread_parameter'
+  variadic: 'spread_parameter', functionBody: 'function_body'
 } as const
 const callable = new Set<string>([syntax.method, syntax.constructor, syntax.function])
 const containers = new Set([
@@ -55,7 +55,7 @@ export function jvmDeclarations(source: Source) {
   }
 
   const declarations: Declaration[] = []
-  function visit(node: SgNode, owner: string) {
+  function visit(node: SgNode, owner: string, local = false) {
     const key = String(node.kind())
     const type = types[key]
     const parent = node.parent()
@@ -66,7 +66,7 @@ export function jvmDeclarations(source: Source) {
     if (type) {
       if (node.children().some(n => n.is('interface'))) kind = 'interface'
     } else if (callable.has(key)) {
-      kind = node.is(syntax.constructor) ? 'constructor' : owner ? 'method' : 'function'
+      kind = node.is(syntax.constructor) ? 'constructor' : owner && !local ? 'method' : 'function'
       const params = node.field('parameters') ?? child(node, 'function_value_parameters')
       parameters = params?.namedChildren()
         .filter(n => formalParameters.has(String(n.kind()))).map(parameter) ?? []
@@ -85,13 +85,20 @@ export function jvmDeclarations(source: Source) {
     if (kind && name) {
       const short = name.text()
       const prefix = [pkg, owner].filter(Boolean).join('.')
-      const separator = !prefix ? '' : type || !owner ? '.' : '#'
+      const separator = !prefix ? '' : type || !owner || local ? '.' : '#'
       const suffix = parameters ? '(' + parameters.join(',') + ')' : ''
       declarations.push({
         name: short, signature: prefix + separator + short + suffix, kind, parameters,
         position: position(name.range().start),
         range: { start: position(range.start), end: position(range.end) }
       })
+      if (node.is(syntax.function)) {
+        const body = child(node, syntax.functionBody)
+        const scope = owner + (owner ? separator : '') + short + suffix
+        for (const nested of body?.findAll({ rule: { kind: syntax.function } }) ?? []) {
+          if (nested.ancestors().find(n => n.is(syntax.function))?.id() === node.id()) visit(nested, scope, true)
+        }
+      }
       if (!type) return
       owner = owner ? owner + '.' + short : short
     }
@@ -144,7 +151,8 @@ export const jvmAdapter = {
       query,
       accept(sym, local) {
         if (!local && path.includes('.') && sym.containerName && sym.containerName + '.' + sym.name !== path) return false
-        return (local && keyword && !member) || sym.name.split('(')[0] === query
+        const name = sym.name.split('(')[0]
+        return local && keyword && !member ? name.toLowerCase().includes(query.toLowerCase()) : name === query
       },
       match: (d, sym) => member ? matchName(d.signature, input) :
         d.name === sym.name.split('(')[0] && (keyword || matchName(d.signature, input))

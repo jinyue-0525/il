@@ -16,7 +16,9 @@ npm run build
 npm run setup
 ```
 
-安装器按 macOS 架构下载并校验两个默认服务，置于 `~/.local/share/il`。它将命令链接到 `~/.local/bin/il`，同一份 [Skill](skills/il/SKILL.md) 链接到 `${CODEX_HOME:-~/.codex}/skills/il` 和 `~/.claude/skills/il`。保留当前仓库，升级后重新构建并停止旧的 il 会话。若终端找不到命令，将 `export PATH="$HOME/.local/bin:$PATH"` 加入 shell 配置。已打开的 Agent 会话可能需要重新加载 Skill。
+安装器按 macOS 架构下载并校验两个默认服务和 [Lombok](https://projectlombok.org/)，置于 `~/.local/share/il`。JDT LS 通过 `-javaagent` 加载 Lombok，解析生成的 getter 等成员，不修改项目依赖。升级时重新执行 `npm run build` 和 `npm run setup`，再停止旧的 il 会话。构建会先清空 `dist`。
+
+安装器将命令链接到 `~/.local/bin/il`，同一份 [Skill](skills/il/SKILL.md) 链接到 `${CODEX_HOME:-~/.codex}/skills/il` 和 `~/.claude/skills/il`。请保留当前仓库。若终端找不到命令，将 `export PATH="$HOME/.local/bin:$PATH"` 加入 shell 配置。已打开的 Agent 会话可能需要重新加载 Skill。
 
 切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
 
@@ -27,7 +29,7 @@ il callers 'UserService#selectUserNameById' --depth 2 --json
 il check --changed
 ```
 
-已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。虚拟源码 URI 连同行列整体加单引号传给 `source`。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
+已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。依赖源码的文本位置形如 `il://标识/文件名:行:列`，整体加单引号传给 `il source` 即可。短位置依赖本机 `~/Library/Caches/il` 中的映射，重启服务后仍可用。清理缓存后需重新查定义。`--json` 保留原始 URI。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
 
 ### 服务管理
 
@@ -144,6 +146,8 @@ CLI 时间包含进程、传输与渲染。协议请求时间来自同一会话�
 **为何查不到文件或最新修改？** 从聚合 POM 或 Gradle settings 所在目录运行。首次建立清单后使用文件系统事件增量同步。常用构建描述变更会让对应 JVM 会话在下次查询时重新导入。若仓库生成了新的源码目录、发生大规模切换或文件系统漏报，用 `il stop` 后再查。用户之前未保存到磁盘的编辑不可见。
 
 **如何报告不完整的结果？** 请保留 `notes` 和 `problems`，注明服务、方向和未检查文件。调用树只沿服务给出的直接调用展开，项目外依赖作为边界。反射、代理和配置路由需要额外的运行证据。
+
+**如何查看 Kotlin 局部函数？** 用标识符位置查询 `source` 和 `refs`。kotlin-analyzer 1.3.0 对局部函数可能不返回调用层级项，此时 `callers` 和 `callees` 报告 `unsupported`。形如 `::openAnime` 的函数引用不代表直接调用。
 
 ## 8 条代码命令的兼容约定
 

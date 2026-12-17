@@ -34,7 +34,7 @@ il start | status | stop    (status/stop 支持 --all)
   kotlinImport: 'Kotlin 导入未完成',
   coverage: 'kotlin-analyzer 不收录 Java 文件中的调用，Java → Kotlin 引用和调用链可能缺失',
   overload: '跨语言重载无法唯一确认，已排除相关位置',
-  invalidMethod: '无法定位方法',
+  unsupportedHierarchy: '服务不支持此目标的调用层级',
   noRange: '内容不可读或无法定位声明范围',
   ambiguous: '多个候选，请指定签名或位置',
   missing: '已查询范围内未找到声明',

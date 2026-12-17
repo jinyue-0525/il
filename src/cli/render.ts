@@ -1,14 +1,14 @@
 import { relative, resolve } from 'node:path'
 import { messages } from '../messages.js'
+import { formatLocation as at } from './location.js'
 import {
   Cmd, Direction, Level, ServiceState, State,
-  type Command, type Edge, type FileReport, type Place, type Result, type Service, type SymbolResult
+  type Command, type Edge, type FileReport, type Result, type Service, type SymbolResult
 } from '../modules/code/contracts.js'
 
 export const Exit = { ok: 0, attention: 1, failed: 2 } as const
 const indent = '  '
 const divider = ' · '
-const at = (p: Place) => [p.path, p.line, p.column].join(':')
 const describe = (item: SymbolResult) => [item.kind, item.signature, at(item.location)].filter(Boolean).join(indent)
 
 function service(s: Service) {

@@ -9,7 +9,7 @@ import { describe, key, location, merge, toPoint, type Point, type Target } from
 import { CodeRequest } from './context.js'
 import { extract, point, Symbols } from './symbols.js'
 import { language, provider } from './projects.js'
-import { errorText } from '../../core/dispatch.js'
+import { CommandError, errorText } from '../../core/dispatch.js'
 
 const params = (p: Point) => ({ textDocument: { uri: p.uri }, position: p.position })
 type Lookup = { [K in Command]: Input<K> extends { target: unknown } ? K : never }[Command]
@@ -110,7 +110,11 @@ async function calls(symbols: Symbols, root: Target, incoming: boolean, depth: n
       s.require(Features.calls)
       await s.open(target.uri)
       const prepared = await s.request<CallHierarchyItem[] | null>(LSP.CallHierarchyPrepareRequest.method, params(target))
-      if (!prepared?.length) throw new Error(messages.invalidMethod + ' ' + target.signature)
+      if (!prepared?.length) {
+        const { path, line, column } = location(ctx.root, target)
+        const label = target.signature || [path, line, column].join(':')
+        throw new CommandError(State.unsupported, messages.unsupportedHierarchy + ' ' + label)
+      }
       const result = []
       for (const item of prepared) {
         const calls = await s.request<(CallHierarchyIncomingCall | CallHierarchyOutgoingCall)[] | null>(direction, { item })
