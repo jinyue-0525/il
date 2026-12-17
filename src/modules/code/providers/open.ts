@@ -117,7 +117,9 @@ export const analyzer: LanguageServerProvider = {
         if (String(token).startsWith(Kotlin.ready) && value.kind === Progress.begin) ready()
       })
       connection.onNotification(LSP.ShowMessageNotification.method, ({ type, message }) => {
-        if (type === LSP.MessageType.Error || type === LSP.MessageType.Warning && message.toLowerCase().includes(Kotlin.exportIssue)) fail(messages.kotlinImport + ' ' + message.split('\n')[0])
+        if (type === LSP.MessageType.Error || type === LSP.MessageType.Warning && message.toLowerCase().includes(Kotlin.exportIssue)) {
+          fail(messages.kotlinImport + ' ' + message.trim())
+        }
       })
     })
   },
