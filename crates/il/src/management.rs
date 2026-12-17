@@ -173,6 +173,14 @@ fn setup(exe: &Path, method: &str) -> Result<()> {
             msg::UNKNOWN_SOURCE
         );
     }
+    #[cfg(windows)]
+    if method == NPM {
+        // cmd.exe must parse the return before npm removes the batch file it is executing.
+        let prefix = Path::new(npm_prefix(exe)?);
+        let relative = exe.strip_prefix(prefix)?;
+        let launcher = format!("@\"%~dp0{}\" %* & exit /b\r\n", relative.display());
+        write_atomic(&prefix.join("il.cmd"), launcher.as_bytes())?;
+    }
     if matches!(method, SOURCE | RELEASE) {
         update_path(exe, true)?
     }
@@ -249,6 +257,26 @@ fn update(exe: &Path, method: &str) -> Result<()> {
         _ => bail!(msg::UNKNOWN_SOURCE),
     }
 }
+#[cfg(windows)]
+fn retire_executable(exe: &Path, dir: &Path) -> Result<()> {
+    const DELETE_AFTER_EXIT: &str = "Wait-Process -Id $env:IL_PID -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $env:IL_EXE -Force";
+    let previous = dir.join(format!("il.previous-{}.exe", std::process::id()));
+    fs::rename(exe, &previous)?;
+    Process::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            DELETE_AFTER_EXIT,
+        ])
+        .env("IL_PID", std::process::id().to_string())
+        .env("IL_EXE", previous)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
 async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     let dir = data_directory();
     let origin = dir.join(ORIGIN);
@@ -287,6 +315,8 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     match method {
         BREW => run_command("brew", &["uninstall", FORMULA], &dir)?,
         NPM => {
+            #[cfg(windows)]
+            retire_executable(exe, Path::new(npm_prefix(exe)?))?;
             run_command(
                 if cfg!(windows) { "npm.cmd" } else { "npm" },
                 &["uninstall", "-g", "--prefix", npm_prefix(exe)?, PACKAGE],
@@ -301,12 +331,7 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
             #[cfg(unix)]
             fs::remove_file(exe)?;
             #[cfg(windows)]
-            {
-                let previous =
-                    exe.with_file_name(format!("il.previous-{}.exe", std::process::id()));
-                fs::rename(exe, &previous)?;
-                let _child=Process::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Wait-Process -Id $env:IL_PID -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $env:IL_EXE -Force"]).env("IL_PID",std::process::id().to_string()).env("IL_EXE",previous).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-            }
+            retire_executable(exe, &dir.join(CLI))?;
         }
         _ => {}
     }
