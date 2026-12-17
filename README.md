@@ -1,224 +1,155 @@
-# il · 给 Codex 和 Claude Code 用的无界面 IDE
+# il · 给 AI Agent 使用的无界面 IDE
 
-在项目目录里运行 `il`，让 Agent 直接查定义、找引用、追踪调用链、阅读依赖源码和检查变更。首版交付 8 条只读代码命令及 `start`、`status`、`stop` 服务管理命令，无需打开 IDEA 或 VS Code。
+在目标工作树里直接运行 `il`。Codex 和 Claude Code 可以用同一组命令查定义、引用、实现和调用链，读取源码，检查 Git 变更。查询由本机语言服务完成，无需启动 IDE、登录账号、商业订阅或云端代码分析 API。
 
-**首版只支持 Java 和 Kotlin，默认使用完全开源的本地语言服务。** 安装、启动和日常查询都无需 JetBrains 账号、试用或商业订阅。语言服务在本机执行，不依赖云端分析 API，也不按查询次数计费。Codex 和 Claude Code 自身的模型用量另计。
+**Rust 原生程序**同时提供 CLI 与 Daemon。安装 il 本身无需 Rust、Cargo、Node.js、npm、Python 或编辑器。首次查询按实际语言安装和启动服务，后续请求复用会话。JDK、Node.js、Go、Rust 和 .NET 等仅在对应第三方引擎需要时使用。需要 Git 才能使用工作树和变更诊断。请只导入可信项目，Maven、Gradle、MSBuild 等工具可能执行仓库中的构建逻辑或下载项目依赖。
 
 ## 安装与第一次查询
 
-支持 Windows 10/11 x64、Apple Silicon 和 Intel Mac。两端共用 8 条查询命令、服务管理、JSON 输出和 Agent Skill。先准备 Git，业务项目所需的 Maven、Gradle 和目标 JDK 沿用项目配置。
+当前 Rust 版为 `0.2.0-dev.0`。**本轮未发布正式 Release、npm 或 Homebrew 版本**。请使用下方 `main` 验证构建。脚本从 GitHub API 取得对应平台最近一次成功的手动构建及摘要，经 nightly.link 下载公开 Actions 归档，核对 SHA-256 后安装。构建件会过期，获取失败时脚本会报错。可用 `IL_RELEASE_DIR` 指定本机已下载的原生发行包目录。
 
-### Windows 一键安装
+### macOS · Apple Silicon / Intel
 
-在 Windows PowerShell 5.1 或 PowerShell 7 执行，不需要 WSL、Git Bash、管理员权限或开发者模式。
+```sh
+curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | IL_CHANNEL=main bash
+export PATH="$HOME/.local/bin:$PATH"
+il doctor
+```
+
+安装到 `~/.local/share/il/cli/il`，命令入口为 `~/.local/bin/il`。需要时补入 shell 启动文件。macOS 可能在首次启动新下载的可执行文件时执行额外检查。
+
+### Windows · 原生 x64
+
+Windows PowerShell 5.1 或 PowerShell 7 均可。脚本会更新当前终端及用户 PATH，不需要 WSL、Git Bash 或管理员权限。
 
 ```powershell
+$env:IL_CHANNEL = 'main'
 irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
-```
-
-Windows 支持已进入 `main`，尚未发布到 npm 或 GitHub Release。脚本下载公开仓库的 `main` 源码，按锁文件安装依赖并在本机构建，按用户安装到 `%LOCALAPPDATA%\il`，校验安装包和运行时，将 `bin` 加入用户 PATH，并运行 `il doctor`。已有 x64 Node.js 22.18+ 时复用它，否则安装独立的 Node.js 24 和 npm。Windows 原生包面向 x64。Windows 11 ARM 设备需依靠系统的 x64 仿真，原生 ARM64 Node 不能加载当前语法解析器。
-
-在 PowerShell 中使用单引号包住方法签名或含空格的位置。在 cmd.exe 中使用双引号。支持盘符绝对路径、反斜线和正斜线，输出统一为可复用的正斜线相对路径。
-
-```powershell
-il symbol selectUserById
-il refs 'ISysUserService#selectUserById'
-il callers 'ISysUserService#selectUserById' --depth 2 --json
-il check --changed
-```
-
-### macOS 一键安装
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | bash
-```
-
-脚本下载 [最新稳定版](https://github.com/jinyue-0525/il/releases/latest) 并校验 SHA-256。已有 Node.js 22.18+ 时直接使用，否则在用户目录安装独立的 Node.js 24。命令位于 `~/.local/bin/il`。若该目录不在 PATH 中，脚本会更新当前 shell 的启动文件。重新打开终端或执行 `export PATH="$HOME/.local/bin:$PATH"` 即可。
-
-### npm
-
-已发布的 npm 版本 `0.1.1` 仅支持 macOS。Windows 请使用上方 PowerShell 一键安装或从源码安装。macOS 已有 Node.js 22.18+ 和 npm 时，直接安装 [@jinyue-0525/il](https://www.npmjs.com/package/@jinyue-0525/il)。
-
-```sh
-npm install -g @jinyue-0525/il
 il doctor
 ```
 
-若 PowerShell 的执行策略限制了 npm 生成的脚本，可使用 `npm.cmd`、`il.cmd`。如果 npm 提示安装脚本权限或全局禁用了安装脚本，运行 `il doctor` 会在首次使用时配置引擎和 Skill。也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
+程序在 `%LOCALAPPDATA%\il\cli\il.exe`。支持中文目录、空格、盘符和文件 URI。Windows ARM64 可尝试系统的 x64 仿真，尚未验证原生 ARM64 全链路。
 
-### Homebrew（macOS）
-
-```sh
-brew tap jinyue-0525/tap
-brew trust --formula jinyue-0525/tap/il
-brew install jinyue-0525/tap/il
-il doctor
-```
-
-Homebrew 7 需要显式添加 tap 并信任具体公式。较早版本若没有 `brew trust`，可跳过该行。[Homebrew 公式](https://github.com/jinyue-0525/homebrew-tap/blob/main/Formula/il.rb) 提供 Node.js 运行时。在首次调用时，il 会在当前用户目录中完成语言服务和 Skill 配置。
-
-### 从源码安装
+两端均自动安装同一份 [Agent Skill](skills/il/SKILL.md) 到 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 `~/.claude/skills/il`。新开 Agent 会话使 Skill 可见。进入项目直接执行，例如在 [Vue REPL](https://github.com/vuejs/repl/tree/59212b9) 中运行以下查询。
 
 ```sh
-git clone https://github.com/jinyue-0525/il.git
-cd il
-npm ci
-npm run build
-npm run setup
-il doctor
+il def src/Repl.vue:110:9
+il refs src/SplitPane.vue:1:1
+il source changeViewSize
+il callers changeViewSize --depth 2 --json
 ```
 
-从源码安装需要 Node.js 22.18+ 和 npm。构建会先清空 `dist`。命令和 Skill 链接到当前仓库，请保留仓库。Windows 运行 `npm run setup` 后，新开的终端会读取更新后的用户 PATH。
+已有位置就直接传给对应命令。macOS 和 PowerShell 可用单引号包住签名与含空格的路径，cmd.exe 使用双引号。下载和索引进度写入 stderr。
 
-### 依赖和 Skill
+## 服务与安装管理
 
-安装器将 JDT LS、[Lombok](https://projectlombok.org/) 和 kotlin-analyzer 下载到用户目录（Windows 为 `%LOCALAPPDATA%\il`，macOS 为 `~/.local/share/il`），逐个校验 SHA-256。未找到能运行 JDT LS 的 JDK 25+ 时会下载独立的 Eclipse Temurin 25，不修改系统 JDK 和业务项目依赖。il 通过 Java 直接启动 Eclipse，保留 Lombok 生成成员的解析支持。
-
-[通用 Skill](skills/il/SKILL.md) 自动链接到 Codex 的 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 Claude Code 的 `~/.claude/skills/il`，Windows 使用目录联接，macOS 使用符号链接，两者随 il 更新。安装后可新开一个 Agent 会话。只在可信项目中使用，导入模型可能执行仓库构建工具的模型导出和依赖下载，代码分析在本机完成。
-
-### 使用与维护
-
-| 命令 | 用途 |
+| 命令 | 行为 |
 | --- | --- |
-| `il --version` | 显示已安装的版本 |
-| `il doctor` | 检查当前通道、系统、Git、运行时、语言服务以及 Skill 链接 |
-| `il update` | 从原安装通道升级 CLI、语言服务版本和 Skill。源码方式执行快进拉取并重新构建 |
-| `il uninstall` | 按原安装通道移除 il、所管理的运行时与默认引擎和 Skill 链接。保留源码仓库、用户配置、索引和单独安装的 JetBrains 服务 |
+| `il --version`、`il --help` | 显示产品版本或帮助 |
+| `il languages` | 查看当前目录匹配的项目根、语言及文件计数，无需启动语言服务器 |
+| `il servers` | 列出已安装服务、版本和活跃 PID |
+| `il doctor` | 检查安装通道、Git、Skill 和项目需要的引擎。首次使用时可自动安装的引擎单独标记 |
+| `il start [--server ID]` | 显式预热项目服务。日常直接查询即可 |
+| `il status [--all] [--verbose]` | 查看工作树、配置、Daemon、语言服务和索引信息。`--json` 含版本、活动数、最近访问时间、RSS 等 |
+| `il stop [--server ID]` | 关闭当前工作树的指定服务或全部服务，保留磁盘索引 |
+| `il stop --all` | 关闭当前用户的所有可协商 il 工作空间，会影响其他 Agent |
+| `il install pyright` | 显式预装指定服务。即使关闭自动安装也可手动安装 |
+| `il registry update` | 校验并更新受支持的 Mason 元数据，不替换运行中的服务 |
+| `il update pyright`、`il uninstall pyright` | 更新或卸载单个引擎。升级不打断现有会话，运行中的引擎不能直接卸载 |
+| `il update` | 按原安装渠道更新 CLI 和 Skill。`main` 安装默认继续跟踪验证构建 |
+| `il uninstall` | 卸载当前安装，关闭可管理的本机会话，移除所属命令、托管依赖及 Skill 链接。保留源码仓库、用户配置、工作区索引和单独授权的引擎 |
 
-更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要释放索引占用的磁盘空间时，可在停止所有会话后自行清理本机缓存目录。切换安装方式建议先运行 `il uninstall`。
+### 版本和共享
 
-切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
+普通热查询只发送一次业务 IPC。macOS 使用 Unix Domain Socket，Windows 使用 Named Pipe。一个工作树和一份配置对应一个活跃入口，多个 Agent 共用，服务按子项目和引擎分别排队。不同 worktree 隔离。主程序重编译后，协议和 Daemon 内容兼容时继续使用原进程。需要切换时先启动新进程，旧进程完成已有请求并释放资源。JDT LS 复用兼容的磁盘索引。stdio 连接不能跨进程迁移。历史 Node Daemon 仅出现在 `status --all` 中，等待自身空闲退出，新查询不向它发送 `languages`。
 
-```sh
-il symbol selectUserNameById
-il refs 'UserService#selectUserNameById'
-il callers 'UserService#selectUserNameById' --depth 2 --json
-il check --changed
-```
+默认空闲 900 秒。用户数据在 `~/.local/share/il` 或 `%LOCALAPPDATA%\il`，本机 IPC 和工作区缓存在 `~/Library/Caches/il` 或 `%LOCALAPPDATA%\il\cache`。设计、交接和后续模块约定见 [SPEC](SPEC.md)，测量过程及限制见 [验证记录](VALIDATION.md)。
 
-已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。依赖源码的文本位置形如 `il://标识/文件名:行:列`，整体加单引号传给 `il source` 即可。短位置依赖本机缓存中的映射，重启服务后仍可用。清理缓存后需重新查定义。`--json` 保留原始 URI。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
+## 配置和扩展
 
-### 服务管理
-
-| 命令 | 作用 |
-| --- | --- |
-| `il start` | 预热当前项目的相关服务，正常查询按需启动 |
-| `il status` | 查看 PID、就绪耗时、启动状态和能力 |
-| `il status --all` | 查看所有 il 工作空间 |
-| `il stop --server jdtls` | 只关闭当前项目的 Java 会话 |
-| `il stop` / `il stop --all` | 关闭当前项目或所有 il 会话，保留磁盘索引 |
-
-代码查询和服务管理命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。Windows 使用命名管道，本机缓存位于 `%LOCALAPPDATA%\il\cache`。macOS 使用 Unix Socket，缓存位于 `~/Library/Caches/il`。kotlin-analyzer 还管理自己的依赖与项目模型缓存。
-
-### 结构化结果
-
-`--json` 将同一次查询输出为一个对象。顶层 `command`、`code`、`results` 表示命令、退出码和项目结果。诊断另含 `summary`。每个项目记录 `root`、`status` 和适用的 `data`、`candidates`、`notes`、`problems`。位置对象使用 `path`、`line`、`column`，其中 `path` 可以是原始 URI。符号、引用和调用边保留 `servers`。调用边的 `site` 是调用位置，`node.location` 是节点位置，`cycle` 表示回环，`boundary` 表示项目外依赖。
-
-| 状态 | 如何理解 |
-| --- | --- |
-| `ok` / `empty` | 查询已完成或在已查询范围内无匹配。仍需留意 `notes` 中的覆盖限制 |
-| `ambiguous` | 多个候选，按签名或位置选择 |
-| `partial` | 部分服务或文件未完成，保留成功部分并列出原因 |
-| `unsupported` / `not-ready` / `failed` | 分别表示能力缺失、未就绪或执行失败 |
-
-退出码 0 表示查询完成，包括已确认的零引用。1 表示未定位到目标、存在歧义或诊断发现错误。2 表示参数、服务、导入或部分执行失败。一种语言没有完成任何文件的诊断时，对应错误和警告计数是 `null`。默认文本把覆盖提示写到标准错误，便于管道使用。
-
-### 代码与扩展
-
-[架构规格](SPEC.md) 定义模块边界。入口 [cli.ts](src/cli.ts) 先识别命令，再由命令决定是否发现项目。[注册表](src/registry.ts) 关联输入、处理器和结构化结果。[core](src/core) 只管理请求、工作空间、资源生命周期和本机进程通信，语言适配和文件清单归 [Code](src/modules/code)。声明签名、字段和方法范围由 JVM 适配器使用 Tree-sitter 语法树补充。引用、实现和调用边来自语言服务。两个 Agent 可以同时查询不同服务，同一服务内按顺序同步文档。
-
-增加命令时在所属模块声明输入、输出与处理器，在注册表绑定标识，在 CLI 增加参数和渲染。标准 LSP 先用配置接入。需要专有就绪信号或虚拟源码协议时实现 [LanguageServerProvider](src/modules/code/provider.ts)。本项目代码采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)，单独安装的服务保留各自许可证。
-
-### 后续扩展范围
-
-本轮只调整已有实现。Debug、HTTP、Run、Profile、MCP、自动重构和新语言留到相应需求落地时再开发。无需提前创建空模块、插件 SDK、事件总线或独立微服务。
-
-后续在开发环境中优先打通一次完整调试。先设置断点并异步发送 HTTP 请求，命中断点后查看堆栈与变量，再继续执行并取回响应。请求尚未返回时，调试控制必须可用。会话标识、资源归属和依赖关系见 [SPEC.md](SPEC.md#后续模块的接入约定)。
-
-## 引擎选择
-
-| 文件 | 默认语言服务 | 开源协议 | 重点能力 |
-| --- | --- | --- | --- |
-| Java · `.java` | [Eclipse JDT LS](https://github.com/eclipse-jdtls/eclipse.jdt.ls) | [EPL-2.0](https://github.com/eclipse-jdtls/eclipse.jdt.ls/blob/main/LICENSE) | Maven 和 Gradle 导入、引用与实现、调用层级、依赖源码和诊断 |
-| Kotlin · `.kt` | [kotlin-analyzer](https://github.com/bash-spbu/kotlin-analyzer) | [Apache-2.0](https://github.com/bash-spbu/kotlin-analyzer/blob/main/LICENSE) | Kotlin 符号、类型推断、调用层级、依赖导航和诊断 |
-
-**JetBrains 只在用户明确启用时使用。** 配置文件默认为 `~/.config/il/config.json`，可通过 `IL_CONFIG` 指定路径。省略 `jetbrains` 或设为 `false` 时走上表，只有显式设为 `true` 时才由 IntelliJ Server 统一处理 Java 和 Kotlin。切换引擎后仍使用相同的 8 条命令。
-
-- 默认安装不捆绑或下载 IntelliJ Server，查询时不启动它、不检查其许可。即使本机已安装 JetBrains，也不自动切换。默认服务缺失或能力不足时，标明受影响的语言、服务及原因。
-- 选用 JetBrains 时，单独处理安装、用户协议和[授权](https://www.jetbrains.com/help/intellij-vscode/Register.html)。授权问题只影响选用该服务的项目。JetBrains 专有的就绪通知、路由和虚拟文档协议留在其适配器内。
-- 两个开源服务各自维护索引。Java 和 Kotlin 之间的跳转、反向引用和调用链需要逐方向核实。若只能解析到依赖字节码或部分调用点，展示已确认的位置和覆盖范围，不能据此断言没有其他调用。
-
-其他语言沿用 `servers` 配置与 [语言适配器边界](SPEC.md#代码智能与语言扩展)。首版不预装其他语言服务。
-
-### 配置示例
-
-默认无需配置。以下内容等价于启用开源服务，并将空闲时间设为 15 分钟。
+默认不用写配置。只读取用户的 `~/.config/il/config.json` 或 `IL_CONFIG` 指定的配置，不执行仓库自带的服务器安装指令。下面的配置保留内置 Pyright 包，固定版本，关闭其他服务的自动下载，并禁用 SQL。
 
 ```json
 {
-  "jetbrains": false,
-  "idleSeconds": 900
+  "idleSeconds": 900,
+  "autoInstall": false,
+  "disabled": ["sqls"],
+  "servers": [
+    {
+      "id": "pyright",
+      "version": "1.1.414",
+      "autoInstall": true,
+      "settings": { "python": { "analysis": { "diagnosticMode": "openFilesOnly" } } }
+    }
+  ]
 }
 ```
 
-服务条目按 `id` 覆盖同名配置。可指定 `env`、`settings`、`initializationOptions`。启动命令为可执行文件和参数组成的数组，使用标准输入输出。以下是已实测的备选 [pepegar/ktlsp](https://github.com/pepegar/ktlsp) 接法，需先将对应可执行文件放入 PATH。将配置保存到单独文件，再用 `IL_CONFIG=/绝对路径/ktlsp.json il refs 'Book#label'` 临时切换。`readyProgress` 等待指定的 LSP 进度令牌结束。通用服务未配置该信号时以初始化完成为协议就绪点，无法推断其内部索引进度。
+服务按 `id` 覆盖。指定自己的 `command` 且省略 `package` 时使用本机命令。接入已有标准 LSP 可仅加配置，例如使用另一个本地 Pyright 版本，同时禁用内置入口。
 
 ```json
 {
-  "disabled": ["jdtls", "kotlin-analyzer"],
+  "disabled": ["pyright"],
   "servers": [{
-    "id": "ktlsp",
-    "command": ["ktlsp"],
-    "languages": { "java": "java", "kt": "kotlin" },
-    "markers": [".git", "settings.gradle", "settings.gradle.kts"],
-    "readyProgress": "ktlsp/index"
+    "id": "team-python",
+    "languages": { "py": "python", "pyi": "python" },
+    "markers": ["pyproject.toml", "requirements.txt", "setup.py"],
+    "command": ["pyright-langserver", "--stdio"],
+    "readyDocument": "diagnostic",
+    "diagnostics": "push"
   }]
 }
 ```
 
-| 环境变量 | 用途 |
+- `filenames` 映射特殊文件名，`workspaceMarkers` 指定优先于当前模块的工作区标识，`env`、`settings` 和 `initializationOptions` 分别传启动环境、服务设置和初始化参数。`readyProgress` 指定等待完成的进度令牌，`readyDocument` 可用 `symbol` 或 `diagnostic`。`excludeMethods` 按实际 LSP 方法名禁用功能。
+- 使用 `--server ID` 切换或限定服务。多项目按位置选择所属项目。按名称查询时，优先当前有根标记的项目和主要代码语言。需要查嵌套子项目时在对应目录执行。配置文件、标记语言等可直接给位置或指定服务。存在 `package.json` 不足以判定仓库使用 JavaScript。
+- 新的托管服务需要在 [语言配置](crates/il/languages.json) 和 [受信安装目录](crates/il-installer/src/catalog.json) 中建立映射。注册表只接受已审核的来源与依赖结构。普通标准服务无需改 CLI、Daemon 或渲染器。特殊协议集中在 [LSP 适配](crates/il-lsp/src) 和 [启动配置](crates/il/src/code/provider.rs)。
+- 默认 Java 使用 JDT LS、Lombok 和可用的 JDK 25+，Kotlin 使用 kotlin-analyzer。`IL_JDT_JAVA_HOME` 指定 JDT 运行时，`IL_JAVA_HOME` 指定项目 JDK，`IL_MAVEN_OFFLINE=1` 用本机 Maven 缓存。构建模型还受服务启动时的 `JAVA_HOME`、`GRADLE_USER_HOME` 和 `ANDROID_USER_HOME` 影响。
+- 默认不安装、不启动、不检查 JetBrains 许可。仅在主动选择时运行 `il install jetbrains`，阅读本机协议并按提示处理授权，再将 `jetbrains` 设为 `true`。JetBrains 专有条款独立于免费开源的默认配置。
+
+## 实测能力
+
+`✓` 表示真实样本中验证成功，`△` 表示部分场景可用，`—` 表示该服务没有提供对应能力。表中记录具体引擎的结果。LSP 协议允许各种语言接入，每个服务实现的功能不同。各行以 macOS arm64 实测为主，Windows 的具体验证范围另见 [记录](VALIDATION.md)。
+
+| 语言 | symbol | refs | impl | def | source | check | callers | callees |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Java | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Kotlin | ✓ | ✓ | ✓ | ✓ | ✓ | △ | △ | △ |
+| Vue | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | △ | △ |
+| TypeScript | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | ✓ |
+| JavaScript | ✓ | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ |
+| Python | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Go | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Rust | ✓ | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ |
+| C | ✓ | ✓ | △ | ✓ | △ | ✓ | ✓ | ✓ |
+| C++ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| C# | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| HTML | △ | ✓ | — | ✓ | ✓ | △ | — | — |
+| CSS | △ | △ | — | ✓ | △ | ✓ | — | — |
+| JSON | △ | — | — | — | ✓ | ✓ | — | — |
+| YAML | △ | — | — | ✓ | ✓ | ✓ | — | — |
+| XML | △ | ✓ | — | ✓ | △ | ✓ | — | — |
+| Bash | ✓ | △ | — | ✓ | ✓ | △ | — | — |
+| SQL | — | — | — | △ | — | — | — | — |
+| Lua | ✓ | ✓ | △ | ✓ | ✓ | ✓ | — | — |
+
+见 [服务清单和许可证](LANGUAGE-SERVERS.md)、[Vue、TS、JS、Python 样本](WEB.md) 和 [其余引擎的逐项输出、耗时、RSS](RUST-SERVERS.md)。本轮**未验证 Java/Kotlin 混合项目的跨语言查询**。不得据此排除另一种语言中的引用、调用者或实现。
+
+## JSON 和退出码
+
+`--json` 的 stdout 为单一对象。代码命令顶层为 `command`、`code`、`results`，诊断另有 `summary`。每个项目包含 `root`、`status` 以及适用的 `data`、`candidates`、`notes`、`problems`。位置为 `path`、`line`、`column`，项目路径相对该项 `root`。`servers` 保留结果来源。调用边的 `site` 为调用位置，`node.location` 为声明位置，`cycle` 和 `boundary` 标明回环和依赖边界。
+
+| 退出码 | 含义 |
 | --- | --- |
-| `IL_CONFIG` | 选择用户控制的配置文件，可为不同项目指定不同配置 |
-| `IL_JDT_JAVA_HOME` | JDT LS 运行时，自动查找 JDK 25 或更高版本，缺失时使用独立安装的 Temurin |
-| `IL_JAVA_HOME` | 项目 JDK。未指定时读取 Maven 根 POM 的 Java 版本属性，再使用 JAVA_HOME 或系统 JDK。Windows 支持 JAVA_HOME_17_X64 等版本变量和 PATH 中的 javac |
-| `IL_MAVEN_OFFLINE=1` | 让 JDT LS 用本地 Maven 缓存导入，不改变 kotlin-analyzer 的 Maven 导出 |
+| 0 | 已完成。已查询目标的引用、实现或调用为空时也可能返回 0 |
+| 1 | 目标或符号未找到、存在歧义，或诊断发现错误 |
+| 2 | 参数、服务、索引、能力或覆盖出现问题。保留其他项目与服务已确认的结果 |
 
-环境变量在服务启动时生效。更换 JDK 或调整构建工具环境时先运行 `il stop`。若要使用可选的 JetBrains，在源码仓库单独执行 `npm run server`，阅读安装目录的协议，按输出由本人确认并办理授权，最后在选用它的配置中设置 `{"jetbrains":true}`。默认安装和启动不检查其授权。
-
-## 本机验证与限制
-
-2026-12-17 在 macOS 27.0.1 arm64、Node 26.10.0 上实测。JDT LS 1.64.0 使用 Corretto 25，项目 JDK 17。kotlin-analyzer 1.3.0 使用 Maven 或 Gradle 导出模型。运行时均使用 stdio、实际根目录 URI、工作区列表与 UTF-16。Java 等待 `ServiceReady`，Kotlin 等待 `kotlin-analyzer/ready/` 对应的进度开始。两者均提供符号、定义、引用、实现、调用层级。Java 推送诊断，Kotlin 拉取诊断。
-
-| 工作区 | 首次及重复查询 | 稳定后服务进程 RSS |
-| --- | --- | --- |
-| 真实 Java Maven 多模块 | 新 JDT 数据目录，已有 Maven 缓存并启用离线导入。PID 80834 导入 9.11 秒，首次跨模块 CLI 19.75 秒，重复 198 毫秒 | 约 1.38 GiB |
-| 真实 Kotlin Android Gradle | 首次导出及索引 18.87 秒。复用模型后 PID 80884 就绪 434 毫秒，首次 CLI 814 毫秒，重复 77 毫秒 | 约 42 MiB |
-| 独立 Java Gradle 双模块 | 新数据目录首次跨模块 CLI 8.12 秒，定位到 `Renderer.java:12:26` | 未单独采样 |
-| 独立 Java/Kotlin Maven 双模块 | 新 JDT 数据目录到首次引用 4.21 秒，重复请求 39–48 毫秒。Kotlin 首次含 Maven 依赖下载 53.77 秒，重复请求约 1 毫秒 | 暖会话约 919 MiB 和 27 MiB |
-
-CLI 时间包含进程、传输与渲染。协议请求时间来自同一会话的连续调用。RSS 是单次采样，不含 Gradle、Maven、Node 进程和峰值。语言服务报告就绪后，第一次语义查询仍可能等待索引。
-
-- **Java**　接口 `UserService.java:21:12` 找到另一模块的 `UserNameTranslationImpl.java:23:32`，实现为 `SysUserServiceImpl.java:636:19`。临时项目中的递归调用能标记并终止分支。
-- **Kotlin**　`WebBook.kt:66:17` 反查到 `32:21`、`63:16`。独立项目中顶层函数 `Label.kt:6:5` 反查到另一模块的 `Book.kt:4:61`。接口 `Label#label` 找到 Kotlin 与 Java 两个实现。
-- **混合项目**　`Book.kt:4:54` 指向 `Title.java:6:12` 的 String 重载，另一个 Int 调用指向 `9:12`。调用者可沿 Java 接口到 Kotlin 方法再到顶层函数。反方向的 `Printer.java:19:21` 调用未编译的 Kotlin 类时，JDT LS 未定位到声明，kotlin-analyzer 也没有收录该 Java 调用。Java 诊断可能出现 `Book cannot be resolved to a type`。不能据此排除 Java 入口。
-- **源码**　Java 和 Kotlin 都定位到 Commons Lang 3.17.0 的 `StringUtils.capitalize`，分别经 `jdt://` 和 `kotlin-analyzer-library://` 读到源码第 537 行，`source` 只输出对应方法。无源码时依赖服务能否提供反编译内容。Kotlin 标准库的 `trim()` 曾跳到带谓词参数的重载，依赖重载需对照调用签名。
-- **修改与诊断**　独立工作区中外部修改两种语言的已打开文件，单靠磁盘改写仍是旧引用，重读并发送 `didChange` 后下一次请求可见。新增和删除文件也已验证。Java 的 `Printer.java:9:28` 报未定义方法 `capitalizeMissing`，Kotlin 的 `Book.kt:6:29` 报 `syntax error`，恢复后对应错误消失。Kotlin 诊断较保守，实测有类型不匹配未报。缺少 JDT LS 时保留 Kotlin 结果并列出未检查的 Java 文件。
-- **并发**　并发首查共用一组服务。Java 索引期间 Kotlin 定位 79 毫秒，状态查询正常。单独停止 Java 不影响 Kotlin PID。改动 POM 后两个服务分别在下次使用时重新导入。worktree 按真实路径隔离，本次未单独建立第二个 worktree 验证。
-- **其他引擎**　pepegar/ktlsp 0.1.0 能反查到上述 Java 调用，但定义返回接口与实现两个候选，调用层级仍漏掉 Java 调用者。[winlogon/ktlsp](https://codeberg.org/winlogon/ktlsp) 只调研了协议与源码。JetBrains 可选路径未接受协议或激活，未做语义验收。
-
-## 常见问题
-
-**为什么第一次查询慢？** 首次导入可能下载依赖。用 `il status` 区分索引中、就绪和失败。若 Maven 或 Gradle 导入失败，检查项目 JDK、仓库网络和缓存。默认查询无需打开编辑器。导入不主动调用项目的编译和测试命令。
-
-**为何查不到文件或最新修改？** 从聚合 POM 或 Gradle settings 所在目录运行。首次建立清单后使用文件系统事件增量同步。常用构建描述变更会让对应 JVM 会话在下次查询时重新导入。若仓库生成了新的源码目录、发生大规模切换或文件系统漏报，用 `il stop` 后再查。用户之前未保存到磁盘的编辑不可见。
-
-**如何报告不完整的结果？** 请保留 `notes` 和 `problems`，注明服务、方向和未检查文件。调用树只沿服务给出的直接调用展开，项目外依赖作为边界。反射、代理和配置路由需要额外的运行证据。
-
-**如何查看 Kotlin 局部函数？** 用标识符位置查询 `source` 和 `refs`。kotlin-analyzer 1.3.0 对局部函数可能不返回调用层级项，此时 `callers` 和 `callees` 报告 `unsupported`。形如 `::openAnime` 的函数引用不代表直接调用。
+`partial`、`unsupported`、`not-ready` 和 `failed` 不代表没有引用或没有错误。没有任何文件完成诊断时，错误和警告统计为 `null`。同一路径的多服务检查在总计中去重。
 
 ## 8 条代码命令的兼容约定
 
-Codex 和 Claude Code 使用相同的命令、参数和输出。8 条命令分别验收 Java 和 Kotlin，混合查询单列结果。可选引擎的成功结果不能替代默认引擎的验证。
+Codex 和 Claude Code 使用相同的命令、参数和输出。各语言的可用性和验证场景见上表。
 
 ### 输入和输出约定
 
@@ -236,7 +167,7 @@ Codex 和 Claude Code 使用相同的命令、参数和输出。8 条命令分�
 | P0 | `il impl <符号或位置>` | 这个接口或抽象方法有哪些实现？ | 每个实现的类名、方法签名和声明位置，保留多个实现 |
 | P0 | `il def <位置>` | 这一处调用具体引用了哪个声明？ | 解析后的声明签名及位置。依赖中的声明保留可进一步查询的 URI |
 | P0 | `il source <符号或位置>` | 这个类或方法的代码是什么？ | 来源、签名和对应源码。方法只输出该方法，区分项目源码、依赖源码和反编译内容。仅拿到 URI 时明确说明内容不可读 |
-| P0 | `il check --changed` | 本次变更有哪些静态问题？ | 收集当前工作树中已暂存、未暂存和未跟踪的 `.java` 与 `.kt` 文件，去重并排除已删除文件。按语言和项目分发诊断，列出位置、级别、消息，分语言统计后汇总。未检查的文件和原因单列 |
+| P0 | `il check --changed` | 本次变更有哪些静态问题？ | 收集当前工作树中已暂存、未暂存和未跟踪的已识别源文件，去重并排除已删除文件。按语言和项目分发诊断，列出位置、级别、消息，分语言统计后汇总。未检查的文件和原因单列 |
 | P1 | `il callers <方法或位置> [--depth N]` | 谁调用了这个方法？ | 从目标向上展开调用者，标出每条边的调用位置 |
 | P1 | `il callees <方法或位置> [--depth N]` | 这个方法调用了谁？ | 从目标向下展开被调用的方法，标出每条边的调用位置 |
 
@@ -318,14 +249,33 @@ Agent 根据位置定位问题，对照本次改动判断归属。若工作树�
 
 例如 Codex 修改门诊收费逻辑，Claude Code 审查影响范围。两者在同一工作目录时复用该项目索引，审查方在文件落盘后用 `il refs` 和 `il callers` 核对剩余引用与受影响入口。若分别使用不同 worktree，审查方应在包含待审改动的工作树中查询。交接时传递方法签名、相对路径和待确认的问题，无需粘贴整份源码。
 
-## 发布维护
 
-维护者更新 `package.json` 和锁文件中的版本后，推送与版本匹配的 `v*` 标签。[Release 工作流](.github/workflows/release.yml) 用锁定依赖构建 `il.tgz`、Windows x64 和两种 macOS 架构的完整归档、SHA-256 文件和 `il.rb`。本地执行 `npm run release` 可将相同格式的产物写到 `release/`。
+## 常见问题
 
-[Tap 工作流](https://github.com/jinyue-0525/homebrew-tap/actions/workflows/update-il.yml) 每 6 小时同步最新稳定版的公式，也可手动触发。npm 已将本仓库的 `release.yml` 设为 Trusted Publisher，仓库变量 `NPM_TRUSTED_PUBLISHING=true` 开启 GitHub OIDC 发布。后续标签会把同一份 `il.tgz` 发布到 npm。
+**首次查询为何较慢？** 第一次可能包含发行包下载、构建模型导入和索引。查看 `il status --verbose` 可区分启动、等待独占索引与就绪。首次语义请求仍可能在初始化完成后等待索引。
 
-## 参考资料
+**依赖位置如何复用？** 直接将文本位置 `'il://标识/文件名:行:列'` 传给 `il source`。原始 URI 记录在本机缓存中，清理后需重新执行定义查询。JSON 保留原始 URI。缺少源码时是否能阅读反编译内容取决于服务。
 
-- [Netflix 的实验与进程复用方案](https://blog.jetbrains.com/ai/2026/10/how-netflix-made-ai-coding-agents-more-efficient/) 说明为何要保持索引可用。其效率数字不作为本机验收门槛。
-- [JetBrains 官方 Neovim 客户端](https://github.com/JetBrains/intellij-lsp.nvim) 仅供可选适配器参考，包括 macOS 发行包、项目导入和虚拟源码读取。
-- [LSP 规范](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) 用于核对请求、位置编码与文档同步行为。
+**刚修改的文件为何找不到？** 先确认已写盘，检查 `il languages`、工作树、Git 忽略规则和服务选择。导入描述更改会使相关会话重启。文件事件或第三方索引有延迟时，不要将暂时的空结果用作删除代码的依据。
+
+**离线时能否查询？** 已安装服务不需要刷新注册表。项目自身仍需具备必要的依赖和构建缓存。`il check --changed` 只检查变化的受支持文件，不能替代项目构建和测试。
+
+## 构建与分发
+
+源码开发需要 Rust 工具链及本机 C 编译器来编译语法库。普通用户直接安装原生文件。
+
+```sh
+cargo build --locked --release -p il
+./target/release/il setup
+```
+
+Windows 使用 `.\target\release\il.exe setup`。命令指向当前构建目录，请保留该目录。运行 `cargo fmt --all`、`cargo check --workspace` 和 `cargo clippy --workspace --all-targets -- -D warnings` 检查项目。
+
+[构建流程](.github/workflows/release.yml) 手动运行只生成验证件。版本标签构建 `il-darwin-arm64.tar.gz`、`il-darwin-x64.tar.gz`、`il-win32-x64.tar.gz`、校验值、原生版标记、Homebrew 公式和 `il.tgz`。发布仅由版本标签触发，npm 使用 Trusted Publishing，Homebrew tap 继续同步最新正式公式。正式原生版发布后才可使用下列命令。
+
+```sh
+brew install jinyue-0525/tap/il
+npm install -g @jinyue-0525/il
+```
+
+任选一个渠道。npm 仅负责分发，须允许该可信包的 postinstall 选择本机二进制并执行 setup。安装完成后命令直接执行原生程序。项目采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)。
