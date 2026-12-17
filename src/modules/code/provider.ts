@@ -24,6 +24,7 @@ export interface Project {
 
 export interface Launch {
   command: string[]
+  workspaceRoot?: string
   env?: NodeJS.ProcessEnv
   settings?: Record<string, unknown>
   initializationOptions?: Record<string, unknown>

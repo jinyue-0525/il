@@ -1,7 +1,8 @@
 import { Origin } from '../contracts.js'
 import { messages } from '../../../messages.js'
 import * as LSP from 'vscode-languageserver-protocol/node'
-import { existsSync, globSync } from 'node:fs'
+import { existsSync, globSync, symlinkSync } from 'node:fs'
+import { windows } from '../../../core/platform.js'
 import { Jdt, Kotlin, ProjectMarkers as markers, Engines, Languages, Binaries, jdtHome, Schemes } from './jvm-config.js'
 import { Progress } from '../protocol.js'
 import { basename, isAbsolute, join } from 'node:path'
@@ -105,9 +106,12 @@ export const analyzer: LanguageServerProvider = {
   reads: [Languages.java],
   schemes: [Schemes.kotlin],
   coverage: Kotlin.coverage,
-  launch({ root, server }) {
+  launch({ root, server, cache }) {
+    // Windows Java launchers can replace non-ANSI characters in the wrapper JAR path with '?'.
+    const workspaceRoot = windows && /[^\x00-\x7f]/.test(root) ? join(cache, 'project') : root
+    if (workspaceRoot !== root && !existsSync(workspaceRoot)) symlinkSync(root, workspaceRoot, 'junction')
     return {
-      command: server.command, env: { JAVA_HOME: jdk(root), ...server.env },
+      workspaceRoot, command: server.command, env: { JAVA_HOME: jdk(root), ...server.env },
       initializationOptions: { agentSockets: false, ...server.initializationOptions }, settings: server.settings
     }
   },

@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { binDirectory, dataDirectory } from './core/platform.js'
 
 export const powershell = 'powershell.exe'
-export const windowsNode = join(dataDirectory, 'node/node.exe')
 const powershellArgs = ['-NoProfile', '-NonInteractive', '-Command']
 
 export function updateUserPath(install: boolean) {
@@ -19,14 +18,21 @@ export function updateUserPath(install: boolean) {
   })
 }
 
-export function removeRuntime() {
-  // Windows keeps the current node.exe locked until this CLI exits.
+export function removeLauncher(installation?: string) {
+  // cmd.exe reopens its batch file after Node returns, and the running node.exe is locked.
   const script = `
     Wait-Process -Id $env:IL_PID -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $env:IL_NODE
+    [IO.Directory]::Delete($env:IL_BIN)
+    if ($env:IL_INSTALLATION) {
+      Remove-Item -LiteralPath $env:IL_INSTALLATION -Recurse -Force
+      if (Test-Path -LiteralPath $env:IL_NODE) {
+        Remove-Item -LiteralPath $env:IL_NODE -Recurse -Force
+      }
+    }
   `
   spawn(powershell, [...powershellArgs, script], {
     detached: true, windowsHide: true, stdio: 'ignore',
-    env: { ...process.env, IL_PID: String(process.pid), IL_NODE: windowsNode }
+    env: { ...process.env, IL_PID: String(process.pid), IL_BIN: binDirectory,
+      IL_INSTALLATION: installation, IL_NODE: join(dataDirectory, 'node') }
   }).unref()
 }

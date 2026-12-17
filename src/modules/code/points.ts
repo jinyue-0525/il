@@ -1,5 +1,5 @@
 import { Transport } from './protocol.js'
-import { isAbsolute, relative } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { inProject, pathKey, portablePath, windows } from '../../core/platform.js'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Position, Range } from 'vscode-languageserver-protocol/node'
@@ -23,6 +23,21 @@ export function toPoint(place: Place): Point {
 
 export const documentKey = (uri: string) =>
   windows && uri.startsWith(Transport.file) ? pathKey(fileURLToPath(uri)) : uri
+
+export function translateUri(uri: string, from: string, to: string) {
+  if (from === to || !uri.startsWith(Transport.file)) return uri
+  const file = fileURLToPath(uri)
+  return inProject(from, file) ? pathToFileURL(join(to, relative(from, file))).href : uri
+}
+
+export function translateLocations(value: unknown, from: string, to: string) {
+  if (from === to || !value || typeof value !== 'object') return
+  for (const [key, entry] of Object.entries(value)) {
+    if ((key === 'uri' || key === 'targetUri') && typeof entry === 'string') {
+      Reflect.set(value, key, translateUri(entry, from, to))
+    } else if (key !== 'data') translateLocations(entry, from, to)
+  }
+}
 
 export function key(p: Point) {
   return documentKey(p.uri) + ':' + p.position.line + ':' + p.position.character

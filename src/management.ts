@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { invoke, sockets } from './core/transport.js'
 import { macOS, platformName, windows } from './core/platform.js'
-import { powershell, removeRuntime, updateUserPath, windowsNode } from './windows.js'
+import { powershell, removeLauncher, updateUserPath } from './windows.js'
 import { Method, entrypoint, formula, linkedTo, localBin, method, packageInfo, pkg, releaseLauncher,
   releaseRoot, root, skills, skillFile, skillSource, versionFile, versionId } from './distribution.js'
 import { Cmd, State, type Result } from './modules/code/contracts.js'
@@ -91,17 +91,20 @@ export async function manage(command: Management): Promise<ManagementResult> {
       const active = cliInstalled()
       for (const target of skills) if (linkedTo(target, skillSource)) unlinkSync(target)
       if (linkedTo(localBin, entrypoint) || linkedTo(localBin, releaseLauncher)) {
-        unlinkSync(localBin)
-        if (windows) updateUserPath(false)
+        if (windows) {
+          updateUserPath(false)
+          removeLauncher(channel === Method.release ? releaseRoot : undefined)
+        } else unlinkSync(localBin)
       }
       switch (channel) {
         case Method.source: break
         case Method.npm: run(npm, ...npmArgs, 'uninstall', '--global', '--prefix', npmPrefix, pkg.name); break
         case Method.brew: run('brew', 'uninstall', formula); break
         case Method.release:
-          rmSync(releaseRoot, { recursive: true })
-          if (windows && existsSync(windowsNode)) removeRuntime()
-          else rmSync(join(InstallPath, 'node'), { recursive: true, force: true })
+          if (!windows) {
+            rmSync(releaseRoot, { recursive: true })
+            rmSync(join(InstallPath, 'node'), { recursive: true, force: true })
+          }
           break
       }
       if (active) {

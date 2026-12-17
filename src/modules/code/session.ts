@@ -1,5 +1,5 @@
 import { inProject, portablePath } from '../../core/platform.js'
-import { documentKey } from './points.js'
+import { documentKey, translateLocations, translateUri } from './points.js'
 import { messages } from '../../messages.js'
 import { Origin, State, ServiceState } from './contracts.js'
 import { Features, type Feature, Transport, Timeout, Progress } from './protocol.js'
@@ -49,6 +49,7 @@ export class Session {
   private closing = false
   private readyMs?: number
   private started = Date.now()
+  private readonly serverRoot: string
   lastUse = Date.now()
 
   constructor(project: Project) {
@@ -57,13 +58,14 @@ export class Session {
     const unavailable = this.adapter.availability?.(project)
     if (unavailable) throw new Error(unavailable)
     mkdirSync(project.cache, { recursive: true })
-    const { command, env, initializationOptions, settings, capabilities } = this.adapter.launch(project)
+    const { command, env, initializationOptions, settings, capabilities, workspaceRoot = project.root } = this.adapter.launch(project)
+    this.serverRoot = workspaceRoot
     const child = this.process = spawn(command[0], command.slice(1), {
-      cwd: project.root, env: { ...process.env, ...env }, stdio: 'pipe', windowsHide: true
+      cwd: workspaceRoot, env: { ...process.env, ...env }, stdio: 'pipe', windowsHide: true
     })
     child.stderr.resume()
     const connection = this.connection = createProtocolConnection(child.stdout, child.stdin, console)
-    const rootUri = pathToFileURL(project.root).href
+    const rootUri = pathToFileURL(workspaceRoot).href
     const workspaceFolders = [{ uri: rootUri, name: basename(project.root) }]
     const failed = Promise.withResolvers<never>()
     const fail = (message: string) => {
@@ -110,7 +112,7 @@ export class Session {
       connection.onRequest(method, () => null)
     }
     connection.onNotification(LSP.PublishDiagnosticsNotification.method, (report: PublishDiagnosticsParams) => {
-      const key = documentKey(report.uri)
+      const key = documentKey(translateUri(report.uri, workspaceRoot, project.root))
       const doc = this.documents.get(key)
       if (!doc || report.version != null && report.version < doc.version) return
       this.diagnostics.set(key, report.diagnostics)
@@ -126,7 +128,7 @@ export class Session {
     const handshake = async () => {
       const result = await connection.sendRequest<InitializeResult>(LSP.InitializeRequest.method, {
         processId: process.pid, clientInfo: Transport.client, locale: Transport.locale,
-        rootUri, rootPath: project.root, workspaceFolders, initializationOptions,
+        rootUri, rootPath: workspaceRoot, workspaceFolders, initializationOptions,
         capabilities: {
           general: { positionEncodings: [LSP.PositionEncodingKind.UTF16] },
           workspace: { configuration: true, workspaceFolders: true, applyEdit: false,
@@ -188,9 +190,12 @@ export class Session {
     const cancel = () => token.cancel()
     this.signal?.addEventListener('abort', cancel, { once: true })
     try {
-      const response = this.connection.sendRequest<T>(method, params, token.token)
+      const outgoing = this.root === this.serverRoot ? params : structuredClone(params)
+      translateLocations(outgoing, this.root, this.serverRoot)
+      const response = this.connection.sendRequest<T>(method, outgoing, token.token)
       const value = await deadline(response, Timeout.query, method + ' ' + messages.queryTimeout)
       if (this.failure) throw this.failure
+      translateLocations(value, this.serverRoot, this.root)
       return value
     } finally {
       this.signal?.removeEventListener('abort', cancel)
@@ -209,6 +214,7 @@ export class Session {
     const version = (old?.version ?? 0) + 1
     this.documents.set(documentKey(uri), { text, version, language: languageId, origin: Origin.project })
     this.diagnostics.delete(documentKey(uri))
+    uri = translateUri(uri, this.root, this.serverRoot)
     if (!old) {
       await this.connection.sendNotification(LSP.DidOpenTextDocumentNotification.method, { textDocument: { uri, languageId, version, text } })
     } else {
@@ -241,10 +247,13 @@ export class Session {
     for (const { uri, type } of events) {
       if (type === LSP.FileChangeType.Deleted && this.documents.delete(documentKey(uri))) {
         this.diagnostics.delete(documentKey(uri))
-        await this.connection.sendNotification(LSP.DidCloseTextDocumentNotification.method, { textDocument: { uri } })
+        await this.connection.sendNotification(LSP.DidCloseTextDocumentNotification.method, {
+          textDocument: { uri: translateUri(uri, this.root, this.serverRoot) }
+        })
       }
     }
-    await this.connection.sendNotification(LSP.DidChangeWatchedFilesNotification.method, { changes: events })
+    const changes = events.map(({ uri, type }) => ({ uri: translateUri(uri, this.root, this.serverRoot), type }))
+    await this.connection.sendNotification(LSP.DidChangeWatchedFilesNotification.method, { changes })
     for (const event of events) if (event.type !== LSP.FileChangeType.Deleted) await this.open(event.uri)
     this.revision++
     for (const change of updates) if (this.changes.get(change.file) === change) this.changes.delete(change.file)
