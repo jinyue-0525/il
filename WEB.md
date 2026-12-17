@@ -2,16 +2,19 @@
 
 ## 服务如何分工
 
-TypeScript 和 JavaScript 共用 [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) 6.1.0 及 TypeScript 6.0.3。包含单文件组件的项目再加载 [Vue 官方语言工具](https://github.com/vuejs/language-tools/tree/v3.4.1/packages/language-server) 3.4.1 和同版本的 `@vue/typescript-plugin`。托管进程使用 il 安装的 TypeScript SDK，关闭自动类型包下载，限制从安装目录外加载可执行插件。依赖类型、路径别名和项目配置仍从本地项目读取。
+il CLI 和 Daemon 由 Rust 实现。TypeScript 和 JavaScript 共用 [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) 6.1.0 及 TypeScript 6.0.3。包含单文件组件的项目再加载 [Vue 官方语言工具](https://github.com/vuejs/language-tools/tree/v3.4.1/packages/language-server) 3.4.1 和同版本的 `@vue/typescript-plugin`。Node.js 仅用于运行这些上游服务。托管进程固定使用 il 安装的 TypeScript SDK，关闭自动类型包下载，不启用 tsserver 的本地插件加载。
+
+Vue 官方工具读取 `vueCompilerOptions.plugins` 时可以执行项目指定的代码。托管服务启动前，il 通过 [Oxc Resolver](https://github.com/oxc-project/oxc-resolver) 解析 tsconfig、jsconfig 及其 `extends` 和 `references`，发现非空的 Vue 插件列表时报告文件路径并拒绝启动。启动检查只覆盖当时可解析的配置，项目依赖、路径别名和类型仍从本机读取。请仅分析可信的项目。
 
 - [Vue 官方混合模式](https://github.com/vuejs/language-tools/wiki/Neovim)中，Vue 服务通过 `tsserver/request` 发送请求。il 借用同一项目的 TS 会话，通过 `workspace/executeCommand` 调用 `typescript.tsserverRequest`，再以相同序号发送 `tsserver/response`。两端都同步原始 `.vue` 文档，由官方工具映射虚拟代码和实际位置。
 - TS 插件处理组件、脚本、模板表达式和调用层级。Vue 服务补充模板与样式导航和诊断。Volar 清空虚拟脚本的大纲时，il 用已有的 Tree-sitter 解析器定位脚本声明和 CSS 规则的源码范围。引用、实现和调用边只来自语言服务。
+- TS 服务的诊断推送没有文档版本，且会合并通知或省略重复空结果。服务支持 `typescript.tsserverRequest` 时，`check --changed` 直接请求 tsserver 的同步语法、语义和建议诊断。Vue 服务另行拉取诊断，同一份文件按路径计一次。
 - 在组件导入标识符上查 `refs` 可看到使用它的模板标签。在跳转得到的 `组件.vue:1:1` 上查 `refs` 通过 tsserver 的 `fileReferences` 查询哪些文件导入这个组件，`source` 可读取整个组件。按事件处理函数名或脚本位置查 `source` 只返回声明所在范围。
 - 配置、平台和命令格式见 [README](README.md)。首次出现或移除最后一个 Vue 文件时会重新启动该项目的 TS 服务，匹配插件配置。没有 `tsconfig.json` 或 `jsconfig.json` 的推断项目需要打开清单中的源文件，首次开销与文件数相关。
 
 ## macOS 实测
 
-2026-12-17 在 macOS arm64、Node.js 26.10.0 运行。公开项目分别为 [Vue REPL 59212b9](https://github.com/vuejs/repl/tree/59212b9)、[balanced-match 35e45bd](https://github.com/juliangruber/balanced-match/tree/35e45bd)、[p-limit a8a6fbe](https://github.com/sindresorhus/p-limit/tree/a8a6fbe)。以下省略 `il` 前缀。诊断用临时克隆内的源文件修改验证，业务项目仅查询，未运行项目测试。
+2026-12-17 在 macOS arm64 运行 Rust release 构建。公开项目分别为 [Vue REPL 59212b9](https://github.com/vuejs/repl/tree/59212b9)、[balanced-match 35e45bd](https://github.com/juliangruber/balanced-match/tree/35e45bd)、[p-limit a8a6fbe](https://github.com/sindresorhus/p-limit/tree/a8a6fbe)。下表省略 `il` 和命令名。诊断用临时克隆内的源文件修改验证，业务项目仅查询，未运行项目测试。
 
 | 命令 | Vue REPL | TypeScript · balanced-match | JavaScript · p-limit |
 | --- | --- | --- | --- |
@@ -26,20 +29,27 @@ TypeScript 和 JavaScript 共用 [typescript-language-server](https://github.com
 
 Vue REPL 的 `src/Repl.vue:56:19` 可跳到 `src/store.ts:29:17` 的 `useStore`。从后者反查得到三个文件中的五处引用，包括脚本中的导入和调用。TS 的 `src/index.ts:1:64` 可跳到 `src/Repl.vue:1:1`，从该组件反查得到两个 TS 文件中的导入或重导出。`src/SplitPane.vue:37:10` 反查命中模板的 `@mousemove`。
 
-本机一个 Vben Admin 子应用检测到 152 个 Vue 文件。模板表达式可跳到脚本声明，脚本中调用的 composable 可跳到 TS 文件，从 TS 函数声明反查得到 Vue 中的导入、调用两处，`callers` 只返回调用。新增、修改、删除文件另在临时 TS 项目验证，同一 PID 19650 下反查依次得到两处、一处、未找到声明。
+本机一个 Vben Admin 子应用检测到 152 个 Vue 文件。模板表达式可跳到脚本声明，脚本中调用的 composable 可跳到 TS 文件，从 TS 函数声明反查得到 Vue 中的导入、调用两处，`callers` 只返回调用。另在 Vue REPL 临时克隆中通过 `extends` 引入带注释及尾逗号的 JSONC 配置，其中指定了本地插件。两个托管服务都在启动前拒绝该配置，错误包含实际声明插件的文件路径。
 
-Vue REPL 并发首查 `refs` 与 `def` 各自输出一份 JSON，两次请求共用 TS 进程 23023 和 Vue 进程 23022。把 Vue 可执行文件路径临时指向不存在的位置后，`def` 仍返回 TS 插件确认的组件位置，同时标记 `partial`、Vue 启动失败和退出码 2。
+Vue REPL 并发首查 `refs` 与 `def` 各自输出一份 JSON，两次请求共用 TS 进程 51022 和 Vue 进程 51028。临时将 Vue 启动参数改为 `--version` 使其在握手前退出，`def` 仍返回 TS 插件确认的组件位置，同时标记 `partial`、Vue 未就绪和退出码 2。
+
+新增、修改、删除文件在临时 TS 项目中验证。同一 PID 51600 下，`languages` 识别到新增文件后，反查依次得到两处、一处、未找到声明。另一轮紧接创建文件的名称查询曾漏掉新声明，若文件系统事件尚未送达，首次查询可能滞后。
+
+### Python 对照验证
+
+[Click 656c391](https://github.com/pallets/click/tree/656c391) 使用 Pyright 1.1.414。服务动态注册拉取诊断后才进行首次查询。`symbol echo` 返回同名候选。对 `src/click/utils.py:235:5` 查 `refs` 得到 13 个文件的 41 处引用，`callers` 命中 `render_progress` 等调用者。对 `src/click/termui.py:811:15` 查 `def` 和 `source` 都定位到该 `echo` 函数，`impl` 明确报告服务不支持。`callees src/click/termui.py:780:5` 返回 `isinstance`、`style` 和 `echo`。临时去掉第 811 行调用的右括号后，紧接的 `check --changed` 在 130 ms 内返回 3 个错误，首条为 811:16 左括号未闭合。
 
 ### 性能采样
 
-空用户目录下，首次 Vue 组件定义查询含两个 npm 包组的并行安装，共 15.754 秒。根据 npm 日志的起止时间，TS 包组约 5 秒，Vue 包组约 14 秒。下表为引擎已安装后新开会话的单次采样。就绪耗时来自 `status`，首次查询含加载项目和实际分析，热查询为后续 `refs`。RSS 按服务和 tsserver 子进程合计，未计 il Daemon、CLI 和峰值。
+空用户目录下，首次 Vue 组件定义查询含两个 npm 包组的安装，共 18.369 秒，随后组件反查 25 ms。根据 npm 日志的起止时间，TS 包组约 4 秒，Vue 包组约 13 秒。下表为引擎已安装后新开会话的单次采样。就绪耗时来自 `status`，首次查询含加载项目和实际分析，热查询为后续 `refs`。RSS 按服务和 tsserver 子进程合计，未计 il Daemon、CLI 和峰值。
 
-| 项目 | 服务 PID · 就绪耗时 | 首次 symbol | 热 refs | RSS |
+| 项目 | 服务 PID · 就绪耗时 | 首次语义查询 | 热 refs | RSS |
 | --- | --- | --- | --- | --- |
-| Vue REPL | TS 19232 · 55 ms，Vue 19265 · 278 ms | 1.079 s | 95–147 ms | 约 675 MiB |
-| balanced-match | TS 19650 · 71 ms | 447 ms | 126–131 ms | 约 287 MiB |
-| p-limit | TS 19811 · 59 ms | 385 ms | 119 ms | 约 330 MiB |
-| Vben 子应用 | TS 20211 · 60 ms，Vue 20466 · 322 ms | 7.946 s | 258–478 ms | 约 1.57 GiB |
+| Vue REPL | TS 49339 · 58 ms，Vue 49452 · 411 ms | def 2.175 s | 29 ms | 约 763 MiB |
+| balanced-match | TS 49522 · 59 ms | symbol 472 ms | 33 ms | 约 294 MiB |
+| p-limit | TS 49563 · 54 ms | symbol 410 ms | 66 ms | 约 315 MiB |
+| Vben 子应用 | TS 49912 · 52 ms，Vue 49946 · 243 ms | symbol 5.691 s | 126–438 ms | 约 1.69 GiB |
+| Click | Pyright 51753 · 354 ms | symbol 912 ms | 17 ms | 约 247 MiB |
 
 ### 覆盖边界
 

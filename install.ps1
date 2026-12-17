@@ -62,7 +62,15 @@
             $bundle = Join-Path $work $archive
             $digest = (Get-Content -LiteralPath "$bundle.sha256" -Raw).Split(' ')[0]
         }
-        if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $digest) {
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($bundle)
+        try {
+            $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $stream.Dispose()
+            $sha256.Dispose()
+        }
+        if ($actual -ne $digest) {
             throw "SHA-256 mismatch for $archive"
         }
         & "$env:SystemRoot\System32\tar.exe" -xf $bundle -C $work il.exe

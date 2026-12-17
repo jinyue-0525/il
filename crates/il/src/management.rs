@@ -134,7 +134,7 @@ fn setup(exe: &Path, method: &str) -> Result<()> {
     for path in skills()? {
         fs::create_dir_all(path.parent().context(msg::NO_HOME)?)?;
         if let Ok(old) = fs::read_link(&path) {
-            if old == dest {
+            if dunce::simplified(&old) == dest {
                 continue;
             }
             let marker = store.join("installed-version");
@@ -252,7 +252,7 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     );
     daemon::all(true).await?;
     for path in skills()? {
-        if fs::read_link(&path).is_ok_and(|s| s == dir.join("skill")) {
+        if fs::read_link(&path).is_ok_and(|s| dunce::simplified(&s) == dir.join("skill")) {
             #[cfg(unix)]
             fs::remove_file(path)?;
             #[cfg(windows)]
@@ -289,6 +289,10 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
             )?;
         }
         RELEASE => {
+            let marker = dir.join(CLI).join(".il-main");
+            if marker.is_file() {
+                fs::remove_file(marker)?
+            }
             #[cfg(unix)]
             fs::remove_file(exe)?;
             #[cfg(windows)]

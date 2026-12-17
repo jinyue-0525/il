@@ -106,6 +106,9 @@ impl Session {
             req::ShowDocument::METHOD => json!({ "success": false }),
             req::RegisterCapability::METHOD => {
                 self.0.capabilities.write().register(params, &launch.root)?;
+                if self.pyright_pull() && self.supports(crate::Feature::Check) {
+                    self.imported();
+                }
                 Value::Null
             }
             req::UnregisterCapability::METHOD => {

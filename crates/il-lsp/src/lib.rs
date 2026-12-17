@@ -138,15 +138,22 @@ impl Session {
 
     async fn initialize(&self, root_uri: String, files: &[PathBuf]) -> Result<()> {
         let launch = &self.0.launch;
+        let mut capabilities = protocol::client_capabilities(&launch.capabilities);
+        if self.pyright_pull() {
+            capabilities["textDocument"]["diagnostic"]["dynamicRegistration"] = Value::Bool(true);
+        }
         let params = json!({
             "processId": std::process::id(),
             "clientInfo": { "name": CLIENT, "version": env!("CARGO_PKG_VERSION") },
             "locale": LOCALE, "rootUri": root_uri, "rootPath": launch.server_root(),
             "workspaceFolders": self.0.folders, "initializationOptions": launch.initialization_options,
-            "capabilities": protocol::client_capabilities(&launch.capabilities),
+            "capabilities": capabilities,
         });
         let mut response = self.request(req::Initialize::METHOD, params).await?;
         self.0.capabilities.write().raw = response["capabilities"].take();
+        if self.pyright_pull() && self.supports(Feature::Check) {
+            self.imported();
+        }
         self.notify(note::Initialized::METHOD, json!({}))?;
         if !launch.settings.is_null() {
             self.notify(
@@ -192,6 +199,17 @@ impl Session {
                 bail!(NotReady(format!("{} {status}", messages::SERVER_EXITED)))
             }
         }
+    }
+
+    fn pyright_pull(&self) -> bool {
+        self.id() == protocol::PYRIGHT
+            && self.0.launch.initialization_options["disablePullDiagnostics"] != true
+            && !self
+                .0
+                .launch
+                .exclude_methods
+                .iter()
+                .any(|method| method == Feature::Check.method())
     }
 
     fn imported(&self) {
@@ -259,7 +277,8 @@ impl Session {
         let launch = &self.0.launch;
         self.0.capabilities.read().list(
             &launch.exclude_methods,
-            launch.diagnostics.as_deref() == Some(protocol::PUSH) || self.id() == protocol::JDT,
+            launch.diagnostics.as_deref() == Some(protocol::PUSH) && !self.pyright_pull()
+                || self.id() == protocol::JDT,
         )
     }
 

@@ -32,7 +32,9 @@ const IDEA_SCHEMES: [&str; 2] = ["jar:", "jrt:"];
 
 impl Session {
     pub(crate) fn waits_for_import(&self) -> bool {
-        matches!(self.id(), JDT | KOTLIN | IDEA) || self.0.launch.ready_progress.is_some()
+        matches!(self.id(), JDT | KOTLIN | IDEA)
+            || self.0.launch.ready_progress.is_some()
+            || self.pyright_pull()
     }
 
     pub(crate) fn notification(&self, method: &str, params: Value) -> Result<()> {
