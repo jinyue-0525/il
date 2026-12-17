@@ -1,38 +1,16 @@
 {
   "name": "@jinyue-0525/il",
   "version": "0.2.0-dev.0",
-  "type": "module",
-  "engines": {
-    "node": ">=22.22.2"
-  },
+  "description": "Local multilingual code intelligence for Codex and Claude Code",
+  "license": "Apache-2.0",
+  "os": ["darwin", "win32"],
+  "cpu": ["arm64", "x64"],
   "bin": {
-    "il": "bin/il"
+    "il": "bin/il.exe"
   },
   "scripts": {
-    "prebuild": "node -e \"require('node:fs').rmSync(require('./tsconfig.json').compilerOptions.outDir, { recursive: true, force: true })\"",
-    "build": "tsc",
-    "server": "node dist/setup.js jetbrains",
-    "setup": "node dist/setup.js",
-    "postinstall": "node -e \"if (process.env.npm_config_global === 'true') import('./dist/setup.js')\"",
-    "release": "bash scripts/release.sh"
+    "postinstall": "\"./scripts/npm-install.cmd\""
   },
-  "dependencies": {
-    "@ast-grep/lang-java": "^0.0.8",
-    "@ast-grep/lang-kotlin": "^0.0.8",
-    "@ast-grep/napi": "^0.51.4",
-    "fast-xml-parser": "^5.12.1",
-    "picomatch": "^4.0.7",
-    "proper-lockfile": "^4.1.2",
-    "vscode-languageserver-protocol": "^3.18.7"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/picomatch": "^4.0.3",
-    "@types/proper-lockfile": "^4.1.4",
-    "typescript": "^7.0.2"
-  },
-  "license": "Apache-2.0",
-  "description": "Local multilingual code intelligence for Codex and Claude Code",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jinyue-0525/il.git"
@@ -42,10 +20,11 @@
     "access": "public"
   },
   "files": [
-    "bin/il",
-    "dist",
-    "skills/il",
-    "NOTICE",
-    "SPEC.md"
+    "bin/il.exe",
+    "bin/il-darwin-arm64",
+    "bin/il-darwin-x64",
+    "install.sh",
+    "scripts/npm-install.cmd",
+    "NOTICE"
   ]
 }

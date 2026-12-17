@@ -1,0 +1,50 @@
+{
+  "typescript-language-server": { "origin": "npm", "version": "6.1.0", "extras": ["typescript@6.0.3"] },
+  "vue-language-server": { "origin": "npm", "name": "@vue/language-server", "version": "3.4.1", "extras": ["typescript@6.0.3", "@vue/typescript-plugin"] },
+  "pyright": { "origin": "npm", "version": "1.1.414", "bin": "pyright-langserver" },
+  "yaml-language-server": { "origin": "npm", "version": "2.0.0" },
+  "bash-language-server": { "origin": "npm", "version": "5.8.1" },
+  "html-lsp": { "origin": "npm", "name": "vscode-langservers-extracted", "version": "4.10.0", "bin": "vscode-html-language-server" },
+  "css-lsp": { "origin": "npm", "name": "vscode-langservers-extracted", "version": "4.10.0", "bin": "vscode-css-language-server" },
+  "json-lsp": { "origin": "npm", "name": "vscode-langservers-extracted", "version": "4.10.0", "bin": "vscode-json-language-server" },
+  "gopls": { "origin": "golang", "name": "golang.org/x/tools/gopls", "version": "v0.25.0" },
+  "sqls": {
+    "origin": "golang", "name": "github.com/sqls-server/sqls", "version": "v0.2.48",
+    "assets": [
+      { "target": ["darwin_x64"], "file": "sqls-darwin-{{version}}.zip", "bin": "sqls", "sha256": "b44165ca597a4b4298d56657bc911aa3ca8a591befefde4e29566923c6229f3d" },
+      { "target": ["win_x64"], "file": "sqls-windows-{{version}}.zip", "bin": "sqls.exe", "sha256": "df6453b2ddcb4e748547d0288b826251a24af099749dc7a9ddea587aac3d4365" }
+    ]
+  },
+  "csharp-language-server": { "origin": "nuget", "name": "csharp-ls", "bin": "csharp-ls", "version": "0.28.0", "pinned": true },
+  "rust-analyzer": {
+    "origin": "github", "name": "rust-lang/rust-analyzer", "version": "2026-12-14",
+    "assets": [
+      { "target": ["darwin_arm64"], "file": "rust-analyzer-aarch64-apple-darwin.gz", "bin": "rust-analyzer-aarch64-apple-darwin", "sha256": "ee92f8dc78d46b0e8929d18da8184f40f6e839c009a7bc1b64a3d4ad00ee9e4f" },
+      { "target": ["darwin_x64"], "file": "rust-analyzer-x86_64-apple-darwin.gz", "bin": "rust-analyzer-x86_64-apple-darwin", "sha256": "558f50537c3852ca9f911c08fbc9252def05aedfa45f9c0ad641e93b4eab04db" },
+      { "target": ["win_x64"], "file": "rust-analyzer-x86_64-pc-windows-msvc.zip", "bin": "rust-analyzer.exe", "sha256": "257bd90f70144fd737bd05bce8a465e4935b1dbf9765bfbc451147de65f6e7e5" }
+    ]
+  },
+  "clangd": {
+    "origin": "github", "name": "clangd/clangd", "version": "23.1.0",
+    "assets": [
+      { "target": ["darwin_arm64", "darwin_x64"], "file": "clangd-mac-{{version}}.zip", "bin": "clangd_{{version}}/bin/clangd", "sha256": "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253" },
+      { "target": ["win_x64"], "file": "clangd-windows-{{version}}.zip", "bin": "clangd_{{version}}/bin/clangd.exe", "sha256": "23412a240756a162e7b98a282f36aa2a23a88db5ce16a0cbc4fef7253768c810" }
+    ]
+  },
+  "lemminx": {
+    "origin": "github", "name": "redhat-developer/vscode-xml", "version": "0.31.0",
+    "assets": [
+      { "target": ["darwin_arm64"], "file": "lemminx-osx-aarch_64.zip", "bin": "lemminx-osx-aarch_64", "sha256": "462293d3b3b847ba005a2b16297910e7d7c389280a6cf1bb6ca18df11eff07a6" },
+      { "target": ["darwin_x64"], "file": "lemminx-osx-x86_64.zip", "bin": "lemminx-osx-x86_64", "sha256": "6072e55c3cc63cd9f51cd06a1c42e1b81fd34292cb0ef41fa1998cb1e8685bf8" },
+      { "target": ["win_x64"], "file": "lemminx-win32.zip", "bin": "lemminx-win32.exe", "sha256": "9a97e21c7eac2362f01a18b3ca535561149f9cd92616d06863f533ee791ee244" }
+    ]
+  },
+  "lua-language-server": {
+    "origin": "github", "name": "LuaLS/lua-language-server", "version": "3.19.4",
+    "assets": [
+      { "target": ["darwin_arm64"], "file": "lua-language-server-{{version}}-darwin-arm64.tar.gz:libexec/", "bin": "exec:libexec/bin/lua-language-server", "sha256": "989887857042ee424e0685f2c75cf0081e4e939a56ffcbac4b4a393988066993" },
+      { "target": ["darwin_x64"], "file": "lua-language-server-{{version}}-darwin-x64.tar.gz:libexec/", "bin": "exec:libexec/bin/lua-language-server", "sha256": "3072a274b6b912a3b5c683d908f54d25be24b09df89a2f4eef39376766087bd4" },
+      { "target": ["win_x64"], "file": "lua-language-server-{{version}}-win32-x64.zip", "bin": "bin/lua-language-server.exe", "sha256": "2e4c5e5bf7c0efc88af194c16e5defe2bda684ed9c26bdcdfeb8408ca889e95c" }
+    ]
+  }
+}

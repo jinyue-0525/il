@@ -1,0 +1,450 @@
+[
+  {
+    "id": "jdtls",
+    "package": "jdtls",
+    "languages": {
+      "java": "java"
+    },
+    "markers": [
+      "pom.xml",
+      "settings.gradle.kts",
+      "settings.gradle",
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "command": [
+      "jdtls"
+    ]
+  },
+  {
+    "id": "kotlin-analyzer",
+    "package": "kotlin-analyzer",
+    "languages": {
+      "kt": "kotlin",
+      "kts": "kotlin"
+    },
+    "markers": [
+      "pom.xml",
+      "settings.gradle.kts",
+      "settings.gradle",
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "command": [
+      "kotlin-analyzer"
+    ]
+  },
+  {
+    "id": "typescript-language-server",
+    "package": "typescript-language-server",
+    "languages": {
+      "ts": "typescript",
+      "mts": "typescript",
+      "cts": "typescript",
+      "tsx": "typescriptreact",
+      "js": "javascript",
+      "mjs": "javascript",
+      "cjs": "javascript",
+      "jsx": "javascriptreact",
+      "vue": "vue"
+    },
+    "markers": [
+      "tsconfig.json",
+      "jsconfig.json",
+      "package.json",
+      "vite.config.ts",
+      "vite.config.js",
+      "pnpm-workspace.yaml"
+    ],
+    "command": [
+      "typescript-language-server",
+      "--stdio"
+    ],
+    "diagnostics": "push"
+  },
+  {
+    "id": "vue-language-server",
+    "package": "vue-language-server",
+    "languages": {
+      "vue": "vue"
+    },
+    "markers": [
+      "tsconfig.json",
+      "jsconfig.json",
+      "package.json",
+      "vite.config.ts",
+      "vite.config.js",
+      "pnpm-workspace.yaml"
+    ],
+    "command": [
+      "vue-language-server",
+      "--stdio"
+    ]
+  },
+  {
+    "id": "pyright",
+    "package": "pyright",
+    "languages": {
+      "py": "python",
+      "pyi": "python",
+      "pyw": "python"
+    },
+    "markers": [
+      "pyrightconfig.json",
+      "pyproject.toml",
+      "setup.py",
+      "setup.cfg",
+      "requirements.txt",
+      "Pipfile"
+    ],
+    "command": [
+      "pyright-langserver",
+      "--stdio"
+    ],
+    "readyDocument": "diagnostic",
+    "settings": {
+      "python": {
+        "analysis": {
+          "autoSearchPaths": true,
+          "diagnosticMode": "openFilesOnly"
+        }
+      }
+    },
+    "diagnostics": "push"
+  },
+  {
+    "id": "gopls",
+    "package": "gopls",
+    "languages": {
+      "go": "go"
+    },
+    "filenames": {
+      "go.mod": "gomod",
+      "go.work": "gowork"
+    },
+    "markers": [
+      "go.work",
+      "go.mod"
+    ],
+    "command": [
+      "gopls"
+    ],
+    "diagnostics": "push"
+  },
+  {
+    "id": "rust-analyzer",
+    "package": "rust-analyzer",
+    "languages": {
+      "rs": "rust"
+    },
+    "markers": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-project.json"
+    ],
+    "command": [
+      "rust-analyzer"
+    ],
+    "env": {
+      "CARGO_RESOLVER_LOCKFILE_PATH": "${cache}/Cargo.lock",
+      "CARGO_TARGET_DIR": "${cache}/target"
+    },
+    "readyProgress": "rustAnalyzer/cachePriming",
+    "initializationOptions": {
+      "cargo": {
+        "buildScripts": {
+          "enable": false
+        }
+      },
+      "procMacro": {
+        "enable": false
+      },
+      "checkOnSave": false,
+      "workspace": {
+        "symbol": {
+          "search": {
+            "kind": "all_symbols"
+          }
+        }
+      }
+    },
+    "settings": {
+      "rust-analyzer": {
+        "cargo": {
+          "buildScripts": {
+            "enable": false
+          }
+        },
+        "procMacro": {
+          "enable": false
+        },
+        "checkOnSave": false,
+        "workspace": {
+          "symbol": {
+            "search": {
+              "kind": "all_symbols"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clangd",
+    "package": "clangd",
+    "documentFallback": true,
+    "languages": {
+      "c": "c",
+      "h": "c",
+      "cc": "cpp",
+      "cpp": "cpp",
+      "cxx": "cpp",
+      "c++": "cpp",
+      "cppm": "cpp",
+      "hh": "cpp",
+      "hpp": "cpp",
+      "hxx": "cpp",
+      "h++": "cpp",
+      "ipp": "cpp",
+      "inl": "cpp"
+    },
+    "markers": [
+      "compile_commands.json",
+      "compile_flags.txt",
+      ".clangd",
+      "CMakeLists.txt",
+      "meson.build",
+      "Makefile"
+    ],
+    "command": [
+      "clangd",
+      "--background-index",
+      "--log=error"
+    ],
+    "readyDocument": "symbol",
+    "diagnostics": "push"
+  },
+  {
+    "id": "csharp-language-server",
+    "package": "csharp-language-server",
+    "languages": {
+      "cs": "csharp"
+    },
+    "markers": [
+      "*.sln",
+      "*.slnx",
+      "*.csproj"
+    ],
+    "command": [
+      "csharp-ls"
+    ],
+    "env": {
+      "ArtifactsPath": "${cache}"
+    }
+  },
+  {
+    "id": "html-lsp",
+    "package": "html-lsp",
+    "languages": {
+      "html": "html",
+      "htm": "html"
+    },
+    "markers": [
+      "package.json"
+    ],
+    "command": [
+      "vscode-html-language-server",
+      "--stdio"
+    ],
+    "initializationOptions": {
+      "embeddedLanguages": {
+        "css": true,
+        "javascript": true
+      }
+    }
+  },
+  {
+    "id": "css-lsp",
+    "package": "css-lsp",
+    "languages": {
+      "css": "css",
+      "scss": "scss",
+      "less": "less"
+    },
+    "markers": [
+      "package.json"
+    ],
+    "command": [
+      "vscode-css-language-server",
+      "--stdio"
+    ]
+  },
+  {
+    "id": "json-lsp",
+    "package": "json-lsp",
+    "languages": {
+      "json": "json",
+      "jsonc": "jsonc"
+    },
+    "filenames": {
+      "tsconfig.json": "jsonc",
+      "jsconfig.json": "jsonc",
+      ".eslintrc": "jsonc",
+      ".babelrc": "jsonc"
+    },
+    "markers": [
+      "package.json"
+    ],
+    "command": [
+      "vscode-json-language-server",
+      "--stdio"
+    ],
+    "initializationOptions": {
+      "handledSchemaProtocols": [
+        "file"
+      ]
+    },
+    "settings": {
+      "json": {
+        "validate": {
+          "enable": true
+        }
+      }
+    }
+  },
+  {
+    "id": "yaml-language-server",
+    "package": "yaml-language-server",
+    "languages": {
+      "yml": "yaml",
+      "yaml": "yaml"
+    },
+    "filenames": {
+      ".clangd": "yaml",
+      ".clang-format": "yaml",
+      ".clang-tidy": "yaml"
+    },
+    "markers": [
+      ".yamllint"
+    ],
+    "command": [
+      "yaml-language-server",
+      "--stdio"
+    ],
+    "settings": {
+      "yaml": {
+        "schemaStore": {
+          "enable": false
+        }
+      },
+      "redhat": {
+        "telemetry": {
+          "enabled": false
+        }
+      }
+    },
+    "diagnostics": "push"
+  },
+  {
+    "id": "lemminx",
+    "package": "lemminx",
+    "languages": {
+      "xml": "xml",
+      "xsd": "xml",
+      "xsl": "xml",
+      "xslt": "xml"
+    },
+    "markers": [
+      "pom.xml",
+      "build.xml"
+    ],
+    "command": [
+      "lemminx"
+    ],
+    "settings": {
+      "xml": {
+        "downloadExternalResources": {
+          "enabled": false
+        },
+        "validation": {
+          "resolveExternalEntities": false
+        }
+      }
+    },
+    "diagnostics": "push"
+  },
+  {
+    "id": "bash-language-server",
+    "package": "bash-language-server",
+    "documentFallback": true,
+    "languages": {
+      "bash": "shellscript",
+      "sh": "shellscript"
+    },
+    "filenames": {
+      ".bashrc": "shellscript",
+      ".bash_profile": "shellscript",
+      ".bash_aliases": "shellscript"
+    },
+    "markers": [
+      ".shellcheckrc"
+    ],
+    "command": [
+      "bash-language-server",
+      "start"
+    ],
+    "readyDocument": "symbol",
+    "settings": {
+      "bashIde": {
+        "shellcheckPath": ""
+      }
+    },
+    "diagnostics": "push"
+  },
+  {
+    "id": "sqls",
+    "package": "sqls",
+    "languages": {
+      "sql": "sql",
+      "mysql": "sql"
+    },
+    "markers": [],
+    "command": [
+      "sqls"
+    ],
+    "env": {
+      "XDG_CONFIG_HOME": "${cache}"
+    },
+    "diagnostics": "none"
+  },
+  {
+    "id": "lua-language-server",
+    "package": "lua-language-server",
+    "languages": {
+      "lua": "lua"
+    },
+    "markers": [
+      ".luarc.json",
+      ".luarc.jsonc",
+      ".luacheckrc",
+      ".stylua.toml",
+      "stylua.toml",
+      "selene.toml"
+    ],
+    "command": [
+      "lua-language-server"
+    ],
+    "readyDocument": "symbol",
+    "initializationOptions": {
+      "workspaceTrusted": false
+    },
+    "settings": {
+      "Lua": {
+        "workspace": {
+          "checkThirdParty": false
+        }
+      }
+    },
+    "diagnostics": "push"
+  }
+]
