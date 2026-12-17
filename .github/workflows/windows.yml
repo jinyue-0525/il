@@ -1,0 +1,77 @@
+name: Windows native
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Install from main in Windows PowerShell
+        id: install
+        shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
+          "$env:LOCALAPPDATA\il\bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          Get-Item "$env:USERPROFILE\.codex\skills\il\SKILL.md", "$env:USERPROFILE\.claude\skills\il\SKILL.md"
+          il --version
+          il doctor --json
+      - name: Check out Gson
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: google/gson
+          ref: e44a74aa314719656369f5f6773fe0d358f8a8cd
+          path: Java project
+          persist-credentials: false
+      - name: Query Java on Maven
+        working-directory: Java project
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $file = 'gson/src/main/java/com/google/gson/JsonElement.java'
+          il symbol isJsonObject
+          il refs 'JsonElement#isJsonObject'
+          il impl JsonElement
+          il def "$((Resolve-Path $file).Path):162:9"
+          il source "${file}:162:9"
+          il callers 'JsonElement#isJsonObject'
+          il callees 'JsonElement#getAsJsonObject'
+          git rm --cached -- $file
+          il check --changed --json
+          il status
+      - name: Check out Spring Petclinic Kotlin
+        if: always() && steps.install.outcome == 'success'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: spring-petclinic/spring-petclinic-kotlin
+          ref: c8a715b8d1f4cf03b4fee687ea61eed0f3dd26ae
+          path: Kotlin 项目
+          persist-credentials: false
+      - name: Query Kotlin on Gradle
+        if: always() && steps.install.outcome == 'success'
+        working-directory: Kotlin 项目
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $file = 'src/main/kotlin/org/springframework/samples/petclinic/owner/PetController.kt'
+          il symbol addPet
+          il refs 'Owner#addPet'
+          il impl Person
+          il def "${file}:66:15"
+          il source 'Owner#addPet'
+          il callers 'Owner#addPet'
+          il callees 'PetController#initCreationForm'
+          git rm --cached -- $file
+          il check --changed --json
+          il status --all --json
+          il stop --server kotlin-analyzer
+          il status --all
+      - name: Update and uninstall
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il update
+          il doctor
+          il uninstall --json
