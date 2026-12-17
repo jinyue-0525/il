@@ -33,6 +33,8 @@ const LIVE: &str = "live";
 const SOCKET: &str = "ipc";
 const LEGACY: &str = "sock";
 const IDLE_TICK: Duration = Duration::from_secs(1);
+/// Clients that read the address before it was withdrawn connect within this time.
+const FAREWELL: Duration = Duration::from_millis(100);
 const COMMANDS: [Command; 12] = [
     Command::Symbol,
     Command::Refs,
@@ -457,11 +459,30 @@ fn memory(reports: &mut [Report]) -> Result<()> {
 }
 
 struct Runtime {
+    active: PathBuf,
     entry: Entry,
     code: Code,
     drain: watch::Sender<bool>,
 }
 impl Runtime {
+    /// Removes the address unless a newer daemon has replaced it.
+    async fn withdraw(&self) -> Result<()> {
+        let (active, socket) = (self.active.clone(), self.entry.socket.clone());
+        tokio::task::spawn_blocking(move || {
+            let _lease = exclusive(&active.with_extension(LOCK))?;
+            if Entry::read(&active)?.is_some_and(|e| e.socket == socket) {
+                fs::remove_file(active)?
+            }
+            Ok(())
+        })
+        .await?
+    }
+    /// A refused client starts a new daemon, so the address must be gone before work is refused.
+    async fn close(&self) -> Result<Vec<String>> {
+        self.withdraw().await?;
+        self.drain.send_replace(true);
+        self.code.stop(None).await
+    }
     async fn handle(&self, request: Request, progress: Progress) -> Result<Reply> {
         let e = &self.entry;
         ensure!(
@@ -482,9 +503,8 @@ impl Runtime {
                 Ok(Reply::Data(vec![report]))
             }
             Action::Stop => {
-                self.drain.send_replace(true);
                 let mut report = Report::new(Command::Stop, e.root.clone());
-                report.data = json!({"stopped":self.code.stop(None).await?});
+                report.data = json!({"stopped":self.close().await?});
                 Ok(Reply::Data(vec![report]))
             }
             Action::Execute(req) => {
@@ -568,7 +588,12 @@ pub async fn serve() -> Result<u8> {
     #[cfg_attr(unix, allow(unused_mut))]
     let (entry, mut listener, code) = prepared?;
     let (drain, mut state) = watch::channel(false);
-    let rt = Arc::new(Runtime { entry, code, drain });
+    let rt = Arc::new(Runtime {
+        active: w.entry(),
+        entry,
+        code,
+        drain,
+    });
     let mut tasks = JoinSet::new();
     let mut timer = tokio::time::interval(IDLE_TICK);
     loop {
@@ -584,10 +609,14 @@ pub async fn serve() -> Result<u8> {
             }
             _ = state.changed(), if !draining => {}
             _ = timer.tick(), if !draining => {
-                if tasks.is_empty() && rt.code.idle(){break}
-                let runtime=rt.clone();
+                let runtime = rt.clone();
+                let idle = tasks.is_empty() && rt.code.idle();
                 tasks.spawn(async move {
-                    runtime.code.reap().await;
+                    if idle {
+                        runtime.close().await?;
+                    } else {
+                        runtime.code.reap().await;
+                    }
                     Ok(())
                 });
             }
@@ -595,11 +624,10 @@ pub async fn serve() -> Result<u8> {
         }
     }
     rt.code.stop(None).await?;
-    drop(listener);
-    let _lease = exclusive(&w.entry().with_extension(LOCK))?;
-    if Entry::read(&w.entry())?.is_some_and(|e| e.socket == rt.entry.socket) {
-        fs::remove_file(w.entry())?
-    }
+    rt.withdraw().await?;
     rt.entry.retire()?;
+    while let Ok(accepted) = tokio::time::timeout(FAREWELL, listener.accept()).await {
+        rt.connection(accepted?.0).await?;
+    }
     Ok(0)
 }
