@@ -104,3 +104,85 @@ jobs:
           npm.cmd install --global --prefix $prefix "./$package"
           & "$prefix\il.cmd" doctor --json
           & "$prefix\il.cmd" uninstall --json
+  multilingual:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Install from main
+        run: |
+          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
+          "$env:LOCALAPPDATA\il\bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          il servers --json
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: vuejs/repl
+          ref: 59212b929691b453173ecece2fe250d5bfa35622
+          path: Vue 项目
+          persist-credentials: false
+      - name: Vue and TypeScript
+        working-directory: Vue 项目
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il languages
+          il def src/Repl.vue:110:8
+          il refs src/SplitPane.vue:1:1
+          il status --json
+          il stop
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: pallets/click
+          ref: 656c391b60c93f2cb052967f7e9c66a8d678900d
+          path: Python project
+          persist-credentials: false
+      - name: Python
+        working-directory: Python project
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il symbol echo --server pyright
+          il status
+          il stop
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: google/uuid
+          ref: 2d3c2a9cc518326daf99a383f07c4d3c44317e4d
+          path: Go project
+          persist-credentials: false
+      - name: Go
+        working-directory: Go project
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il symbol Parse --server gopls
+          il stop
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: rust-lang/rustc-hash
+          ref: d4175cea6c42a3babe22c925799e6adbfb0b0bae
+          path: Rust project
+          persist-credentials: false
+      - name: Rust
+        working-directory: Rust project
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il symbol FxHasher --server rust-analyzer
+          il stop
+      - name: Install other managed packages
+        if: always()
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          il registry update
+          il install clangd
+          il install csharp-language-server
+          il install html-lsp
+          il install css-lsp
+          il install json-lsp
+          il install yaml-language-server
+          il install lemminx
+          il install bash-language-server
+          il install sqls
+          il install lua-language-server
+          il servers --json
+          il uninstall html-lsp
+          il uninstall
