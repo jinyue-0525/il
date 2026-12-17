@@ -25,16 +25,18 @@ npm install -g @jinyue-0525/il
 il doctor
 ```
 
-也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
+如果 npm 提示安装脚本权限或全局禁用了安装脚本，运行 `il doctor` 会在首次使用时配置引擎和 Skill。也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
 
 ### Homebrew
 
 ```sh
+brew tap jinyue-0525/tap
+brew trust --formula jinyue-0525/tap/il
 brew install jinyue-0525/tap/il
 il doctor
 ```
 
-[Homebrew 公式](https://github.com/jinyue-0525/homebrew-tap/blob/main/Formula/il.rb) 提供 Node.js 运行时。在首次调用时，il 会在当前用户目录中完成语言服务和 Skill 配置。
+Homebrew 7 需要显式添加 tap 并信任具体公式。较早版本若没有 `brew trust`，可跳过该行。[Homebrew 公式](https://github.com/jinyue-0525/homebrew-tap/blob/main/Formula/il.rb) 提供 Node.js 运行时。在首次调用时，il 会在当前用户目录中完成语言服务和 Skill 配置。
 
 ### 从源码安装
 
@@ -64,7 +66,7 @@ il doctor
 | `il update` | 从原安装通道升级 CLI、语言服务版本和 Skill。源码方式执行快进拉取并重新构建 |
 | `il uninstall` | 按原安装通道移除 il、所管理的运行时与默认引擎和 Skill 链接。保留源码仓库、用户配置、索引和单独安装的 JetBrains 服务 |
 
-更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要保留索引以外的磁盘空间时，可在停止所有会话后自行清理 `~/Library/Caches/il`。切换安装方式建议先运行 `il uninstall`。
+更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要释放索引占用的磁盘空间时，可在停止所有会话后自行清理 `~/Library/Caches/il`。切换安装方式建议先运行 `il uninstall`。
 
 切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
 
@@ -301,7 +303,7 @@ Agent 根据位置定位问题，对照本次改动判断归属。若工作树�
 
 维护者更新 `package.json` 和锁文件中的版本后，推送与版本匹配的 `v*` 标签。[Release 工作流](.github/workflows/release.yml) 用锁定依赖构建 `il.tgz`、两种 macOS 架构的完整归档、SHA-256 文件和 `il.rb`。本地执行 `npm run release` 可将相同格式的产物写到 `release/`。
 
-[Tap 工作流](https://github.com/jinyue-0525/homebrew-tap/actions/workflows/update-il.yml) 每 6 小时同步最新稳定版的公式，也可手动触发。npm 首次发布需包所有者授权，后续可将 npm Trusted Publisher 绑定到本仓库的 `release.yml` 并设置仓库变量 `NPM_TRUSTED_PUBLISHING=true`，通过 GitHub OIDC 发布。
+[Tap 工作流](https://github.com/jinyue-0525/homebrew-tap/actions/workflows/update-il.yml) 每 6 小时同步最新稳定版的公式，也可手动触发。npm 已将本仓库的 `release.yml` 设为 Trusted Publisher，仓库变量 `NPM_TRUSTED_PUBLISHING=true` 开启 GitHub OIDC 发布。后续标签会把同一份 `il.tgz` 发布到 npm。
 
 ## 参考资料
 
