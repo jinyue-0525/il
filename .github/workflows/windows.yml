@@ -75,3 +75,32 @@ jobs:
           il update
           il doctor
           il uninstall --json
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install without Node or a JDK on PATH
+        shell: powershell
+        run: |
+          $git = Split-Path (Get-Command git.exe).Source
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0;$git"
+          $env:JAVA_HOME = $null
+          $env:JAVA_HOME_25_X64 = $null
+          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
+          il doctor --json
+          il uninstall
+      - name: Check out il for npm installation
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install a local package without publishing
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm.cmd ci --ignore-scripts
+          npm.cmd run build
+          $package = npm.cmd pack --silent
+          $prefix = Join-Path $env:RUNNER_TEMP 'il global'
+          npm.cmd install --global --prefix $prefix "./$package"
+          & "$prefix\il.cmd" doctor --json
+          & "$prefix\il.cmd" uninstall --json
