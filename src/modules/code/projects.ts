@@ -1,9 +1,10 @@
+import { pathKey } from '../../core/platform.js'
 import { messages } from '../../messages.js'
 import { Engines, Languages } from './providers/jvm-config.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { config as settings, cache, fingerprint, ancestors } from '../../core/workspace.js'
-import { dirname, extname, join, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { standard, type Project, type ServerConfig } from './provider.js'
 import { defaults, jdtls, analyzer } from './providers/open.js'
 import { jvmAdapter } from './providers/jvm.js'
@@ -28,8 +29,10 @@ export function provider(server: ServerConfig) {
 }
 export const language = (server: ServerConfig, file: string) => server.languages[extname(file).slice(1)]
 
+const isVirtual = (path: string) => !isAbsolute(path) && path.includes(':/')
+
 export function projects(cwd: string, id?: string, file?: string) {
-  const virtual = file?.includes(':/') && !file.startsWith('/')
+  const virtual = file && isVirtual(file)
   const dirs = ancestors(file && !virtual ? dirname(file) : cwd)
   const results: Project[] = []
   for (const server of servers) {
@@ -38,14 +41,14 @@ export function projects(cwd: string, id?: string, file?: string) {
     if (file && virtual && !provider(server).schemes?.includes(file.split(':')[0])) continue
     const root = provider(server).root(dirs, server)
     if (!root) continue
-    const key = fingerprint(root + '\0' + server.id)
+    const key = fingerprint(pathKey(root) + '\0' + server.id)
     results.push({ root, server, key, cache: join(cache, key), idleSeconds: config.idleSeconds ?? defaultIdleSeconds })
   }
   return results
 }
 
 export function resolveFile(cwd: string, file: string, id?: string) {
-  if (file.includes(':/') && !file.startsWith('/')) return file
+  if (isVirtual(file)) return file
   const direct = resolve(cwd, file)
   if (existsSync(direct)) return realpathSync(direct)
   for (const { root } of projects(cwd, id)) {

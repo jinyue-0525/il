@@ -21,13 +21,15 @@ MCP ······┴─→ 命令注册与分发 ─┬─→ 单次操作 ···
                                    └·· Profile ─→ 采集器
 ```
 
-命令先确定执行方式和所需资源，再按需取得工作空间或会话。一次性操作可以在调用进程中完成。跨 CLI 调用存活的会话和任务由 Daemon 管理。CLI 与 Daemon 继续通过本机 Unix Socket 通信，内部传输使用的 HTTP 与面向开发者的 HTTP 客户端各自独立。
+命令先确定执行方式和所需资源，再按需取得工作空间或会话。一次性操作可以在调用进程中完成。跨 CLI 调用存活的会话和任务由 Daemon 管理。CLI 与 Daemon 在 macOS 上通过 Unix Socket、在 Windows 上通过用户隔离的命名管道通信，内部传输使用的 HTTP 与面向开发者的 HTTP 客户端各自独立。
+
+Windows 管道由系统按进程生命周期管理。监听成功的服务在用户缓存中登记工作空间，供 `status --all` 和 `stop --all` 发现。Windows 与 macOS 使用相同的请求、结果和会话调度。文件身份使用本机路径规则，CLI 统一返回正斜线相对路径。Windows 盘符路径和 UNC 路径保留文件语义，虚拟 URI 不做大小写转换。
 
 ### 安装与维护
 
-脚本、npm、Homebrew 和源码安装共享一套按用户管理的引擎和 Skill。命令入口归安装通道所有，用户配置和工作空间索引独立于 CLI 版本。GitHub Release 同时提供独立的 macOS 归档、npm 包、校验值与 Homebrew 公式。默认安装无需 JetBrains 授权。
+脚本、npm、Homebrew 和源码安装共享一套按用户管理的引擎和 Skill。命令入口归安装通道所有，用户配置和工作空间索引独立于 CLI 版本。GitHub Release 同时提供独立的 Windows 和 macOS 归档、npm 包、校验值与 Homebrew 公式。默认安装无需 JetBrains 授权。
 
-`doctor`、`update` 和 `uninstall` 在本机调用进程执行，不需要语言项目。`doctor` 读取安装状态，不启动语言服务器。`update` 和 `uninstall` 在替换文件前通过已有套接字停止 il 会话，按通道更新或移除程序。卸载保留业务项目、源码仓库、用户自有运行时、配置和索引。Skill 链接只在仍指向该安装时移除。
+`doctor`、`update` 和 `uninstall` 在本机调用进程执行，不需要语言项目。`doctor` 读取安装状态，不启动语言服务器。`update` 和 `uninstall` 在替换文件前通过已有的本地连接停止 il 会话，按通道更新或移除程序。卸载保留业务项目、源码仓库、用户自有运行时、配置和索引。Skill 链接只在仍指向该安装时移除。Windows 通过用户 PATH 和目录联接提供原生命令及 Skill，独立 Node 运行时与可替换的 CLI 目录分离，避免升级或卸载时的可执行文件锁。
 
 | 边界 | 所有者的职责 | 调用方可以依赖的内容 |
 | --- | --- | --- |

@@ -1,12 +1,19 @@
 import { constants } from 'node:http2'
 import { createServer } from 'node:http'
-import { socketPath, Workspace } from './workspace.js'
+import { rmSync, writeFileSync } from 'node:fs'
+import { endpoint, socketPath, Workspace } from './workspace.js'
+import { windows } from './platform.js'
 import { errorText, type RequestContext } from './dispatch.js'
 
 const reapIntervalMs = 5_000
 
 export function serve<I>(handle: (request: I, context: RequestContext) => Promise<unknown>) {
   const workspace = new Workspace(process.cwd())
+  const socket = socketPath(workspace.root)
+  const close = () => {
+    if (windows && server.listening) rmSync(socket, { force: true })
+    server.close()
+  }
   const server = createServer(async (req, res) => {
     const task = workspace.begin()
     res.once('close', () => { if (!res.writableEnded) task.cancel() })
@@ -21,19 +28,26 @@ export function serve<I>(handle: (request: I, context: RequestContext) => Promis
       res.end(JSON.stringify({ error: errorText(e) }))
     } finally {
       task.finish()
-      if (!workspace.active) server.close()
+      if (!workspace.active) close()
     }
   })
   server.once('error', (err: NodeJS.ErrnoException) => {
     if (err.code !== 'EADDRINUSE') throw err
     process.send?.('shared')
   })
-  server.listen(socketPath(workspace.root), () => process.send?.('ready'))
+  server.listen(endpoint(socket), () => {
+    // Named pipes do not appear in the filesystem used for status --all.
+    if (windows) writeFileSync(socket, String(process.pid))
+    process.send?.('ready')
+  })
   const idle = setInterval(async () => {
     await workspace.reap()
-    if (!workspace.active) server.close()
+    if (!workspace.active) close()
   }, reapIntervalMs)
   idle.unref()
-  server.on('close', () => { clearInterval(idle); void workspace.close() })
-  process.on('SIGTERM', () => server.close())
+  server.on('close', () => {
+    clearInterval(idle)
+    void workspace.close()
+  })
+  process.on('SIGTERM', close)
 }

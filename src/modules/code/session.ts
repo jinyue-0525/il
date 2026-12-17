@@ -1,3 +1,5 @@
+import { inProject, portablePath } from '../../core/platform.js'
+import { documentKey } from './points.js'
 import { messages } from '../../messages.js'
 import { Origin, State, ServiceState } from './contracts.js'
 import { Features, type Feature, Transport, Timeout, Progress } from './protocol.js'
@@ -6,7 +8,7 @@ import * as LSP from 'vscode-languageserver-protocol/node'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { mkdirSync, readFileSync } from 'node:fs'
-import { basename, extname, sep, relative } from 'node:path'
+import { basename, extname, relative } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import {
   CancellationTokenSource, createProtocolConnection, type Diagnostic, type InitializeResult, type ProtocolConnection,
@@ -57,7 +59,7 @@ export class Session {
     mkdirSync(project.cache, { recursive: true })
     const { command, env, initializationOptions, settings, capabilities } = this.adapter.launch(project)
     const child = this.process = spawn(command[0], command.slice(1), {
-      cwd: project.root, env: { ...process.env, ...env }, stdio: 'pipe'
+      cwd: project.root, env: { ...process.env, ...env }, stdio: 'pipe', windowsHide: true
     })
     child.stderr.resume()
     const connection = this.connection = createProtocolConnection(child.stdout, child.stdin, console)
@@ -91,7 +93,7 @@ export class Session {
           const base = typeof globPattern === 'string' ? project.root : fileURLToPath(globPattern.baseUri)
           const matches = picomatch(glob, { dot: true })
           return (event: Change) => Boolean(kind & (1 << (event.type - 1))) &&
-            (matches(relative(base, event.file)) || matches(event.file))
+            (matches(portablePath(relative(base, event.file))) || matches(portablePath(event.file)))
         }))
       }
       return null
@@ -108,10 +110,11 @@ export class Session {
       connection.onRequest(method, () => null)
     }
     connection.onNotification(LSP.PublishDiagnosticsNotification.method, (report: PublishDiagnosticsParams) => {
-      const doc = this.documents.get(report.uri)
+      const key = documentKey(report.uri)
+      const doc = this.documents.get(key)
       if (!doc || report.version != null && report.version < doc.version) return
-      this.diagnostics.set(report.uri, report.diagnostics)
-      this.published.emit(report.uri, report.diagnostics)
+      this.diagnostics.set(key, report.diagnostics)
+      this.published.emit(key, report.diagnostics)
     })
     const token = project.server.readyProgress
     const imported = this.adapter.initialize?.(connection, fail) ?? (token && new Promise<void>(done => {
@@ -167,7 +170,7 @@ export class Session {
   }
 
   cacheKey(uri: string) {
-    return [this.project.key, this.started, this.revision, this.documents.get(uri)?.version, uri].join(':')
+    return [this.project.key, this.started, this.revision, this.documents.get(documentKey(uri))?.version, documentKey(uri)].join(':')
   }
 
   supports({ key, method }: Feature) {
@@ -199,13 +202,13 @@ export class Session {
     if (!uri.startsWith(Transport.file)) return
     const file = fileURLToPath(uri)
     const languageId = language(this.project.server, file) ?? this.adapter.reads?.find(ext => ext === extname(file).slice(1))
-    if (!languageId || !file.startsWith(this.root + sep)) return
+    if (!languageId || !inProject(this.root, file)) return
     const text = readFileSync(file, 'utf8')
-    const old = this.documents.get(uri)
+    const old = this.documents.get(documentKey(uri))
     if (old?.text === text) return
     const version = (old?.version ?? 0) + 1
-    this.documents.set(uri, { text, version, language: languageId, origin: Origin.project })
-    this.diagnostics.delete(uri)
+    this.documents.set(documentKey(uri), { text, version, language: languageId, origin: Origin.project })
+    this.diagnostics.delete(documentKey(uri))
     if (!old) {
       await this.connection.sendNotification(LSP.DidOpenTextDocumentNotification.method, { textDocument: { uri, languageId, version, text } })
     } else {
@@ -236,8 +239,8 @@ export class Session {
     const updates = [...this.changes.values()]
     const events: FileEvent[] = updates.map(({ file, type }) => ({ uri: pathToFileURL(file).href, type }))
     for (const { uri, type } of events) {
-      if (type === LSP.FileChangeType.Deleted && this.documents.delete(uri)) {
-        this.diagnostics.delete(uri)
+      if (type === LSP.FileChangeType.Deleted && this.documents.delete(documentKey(uri))) {
+        this.diagnostics.delete(documentKey(uri))
         await this.connection.sendNotification(LSP.DidCloseTextDocumentNotification.method, { textDocument: { uri } })
       }
     }
@@ -250,10 +253,10 @@ export class Session {
   async read(uri: string): Promise<Source | undefined> {
     if (!uri.startsWith(Transport.file)) return this.adapter.readVirtual?.(uri, this.connection, this.capabilities, this.project)
     const file = fileURLToPath(uri)
-    const text = this.documents.get(uri)?.text ?? readFileSync(file, 'utf8')
+    const text = this.documents.get(documentKey(uri))?.text ?? readFileSync(file, 'utf8')
     return {
       text, language: language(this.project.server, file) ?? extname(file).slice(1),
-      origin: file.startsWith(this.root + sep) ? Origin.project : this.adapter.origin?.(text) ?? Origin.dependency
+      origin: inProject(this.root, file) ? Origin.project : this.adapter.origin?.(text) ?? Origin.dependency
     }
   }
 
@@ -265,12 +268,12 @@ export class Session {
       return report.items
     }
     if (this.adapter.validate) {
-      this.diagnostics.delete(uri)
+      this.diagnostics.delete(documentKey(uri))
       await this.adapter.validate(uri, this.connection)
     }
-    const cached = this.diagnostics.get(uri)
+    const cached = this.diagnostics.get(documentKey(uri))
     if (cached) return cached
-    const push = new Promise<Diagnostic[]>(resolve => this.published.once(uri, resolve))
+    const push = new Promise<Diagnostic[]>(resolve => this.published.once(documentKey(uri), resolve))
     return deadline(push, Timeout.diagnostics, messages.noPush)
   }
 

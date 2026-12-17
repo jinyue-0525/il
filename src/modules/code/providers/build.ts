@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { executable, pathKey, windows } from '../../../core/platform.js'
 import { XMLParser } from 'fast-xml-parser'
 
 import { Binaries, GradleSettings, MavenPom, JavaHome, jdtMinimum } from './jvm-config.js'
@@ -12,6 +13,14 @@ export const javaVersion = (home: string) =>
   readFileSync(join(home, 'release'), 'utf8').split('JAVA_VERSION="')[1].split('"')[0]
 
 function systemJdk(version?: string) {
+  if (windows) {
+    const configured = version && process.env['JAVA_HOME_' + Number.parseInt(version) + '_X64']
+    if (configured) return configured
+    const javac = spawnSync('where.exe', [executable('javac')], { encoding: 'utf8', windowsHide: true })
+    const homes = javac.stdout.trim().split(/\r?\n/).filter(Boolean).map(file => dirname(dirname(file)))
+    return homes.find(home => existsSync(join(home, 'release')) &&
+      (!version || Number.parseInt(javaVersion(home)) === Number.parseInt(version)))
+  }
   const result = spawnSync(JavaHome, version ? ['-v', version] : [], { encoding: 'utf8' })
   if (result.status === 0) return result.stdout.trim()
   return undefined
@@ -41,7 +50,7 @@ export function projectRoot(dirs: string[]) {
   for (const dir of dirs.slice(first + 1)) {
     if (!existsSync(join(dir, MavenPom))) continue
     const modules: string[] = [pom(dir).modules?.module ?? []].flat()
-    if (modules.some(mod => resolve(dir, mod) === root)) root = dir
+    if (modules.some(mod => pathKey(resolve(dir, mod)) === pathKey(root))) root = dir
   }
   return root
 }

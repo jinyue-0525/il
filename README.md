@@ -6,9 +6,28 @@
 
 ## 安装与第一次查询
 
-支持 Apple Silicon 和 Intel Mac。选择一种安装方式即可。先准备 Git，业务项目所需的 Maven、Gradle 和目标 JDK 沿用项目配置。
+支持 Windows 10/11 x64、Apple Silicon 和 Intel Mac。两端共用 8 条查询命令、服务管理、JSON 输出和 Agent Skill。先准备 Git，业务项目所需的 Maven、Gradle 和目标 JDK 沿用项目配置。
 
-### 一键安装
+### Windows 一键安装
+
+在 Windows PowerShell 5.1 或 PowerShell 7 执行，不需要 WSL、Git Bash、管理员权限或开发者模式。
+
+```powershell
+irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
+```
+
+Windows 支持已进入 `main`，尚未发布到 npm 或 GitHub Release。脚本下载公开仓库的 `main` 源码，按锁文件安装依赖并在本机构建，按用户安装到 `%LOCALAPPDATA%\il`，校验安装包和运行时，将 `bin` 加入用户 PATH，并运行 `il doctor`。已有 x64 Node.js 22.18+ 时复用它，否则安装独立的 Node.js 24 和 npm。Windows 原生包面向 x64。Windows 11 ARM 设备需依靠系统的 x64 仿真，原生 ARM64 Node 不能加载当前语法解析器。
+
+在 PowerShell 中使用单引号包住方法签名或含空格的位置。在 cmd.exe 中使用双引号。支持盘符绝对路径、反斜线和正斜线，输出统一为可复用的正斜线相对路径。
+
+```powershell
+il symbol selectUserById
+il refs 'ISysUserService#selectUserById'
+il callers 'ISysUserService#selectUserById' --depth 2 --json
+il check --changed
+```
+
+### macOS 一键安装
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | bash
@@ -18,16 +37,16 @@ curl -fsSL https://raw.githubusercontent.com/jinyue-0525/il/main/install.sh | ba
 
 ### npm
 
-已有 Node.js 22.18+ 和 npm 时，直接安装 [@jinyue-0525/il](https://www.npmjs.com/package/@jinyue-0525/il)。
+已发布的 npm 版本 `0.1.1` 仅支持 macOS。Windows 请使用上方 PowerShell 一键安装或从源码安装。macOS 已有 Node.js 22.18+ 和 npm 时，直接安装 [@jinyue-0525/il](https://www.npmjs.com/package/@jinyue-0525/il)。
 
 ```sh
 npm install -g @jinyue-0525/il
 il doctor
 ```
 
-如果 npm 提示安装脚本权限或全局禁用了安装脚本，运行 `il doctor` 会在首次使用时配置引擎和 Skill。也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
+若 PowerShell 的执行策略限制了 npm 生成的脚本，可使用 `npm.cmd`、`il.cmd`。如果 npm 提示安装脚本权限或全局禁用了安装脚本，运行 `il doctor` 会在首次使用时配置引擎和 Skill。也可直接安装 GitHub Release 里的同一份 npm 包，执行 `npm install -g https://github.com/jinyue-0525/il/releases/latest/download/il.tgz`。
 
-### Homebrew
+### Homebrew（macOS）
 
 ```sh
 brew tap jinyue-0525/tap
@@ -49,13 +68,13 @@ npm run setup
 il doctor
 ```
 
-从源码安装需要 Node.js 22.18+ 和 npm。构建会先清空 `dist`。命令和 Skill 链接到当前仓库，请保留仓库。
+从源码安装需要 Node.js 22.18+ 和 npm。构建会先清空 `dist`。命令和 Skill 链接到当前仓库，请保留仓库。Windows 运行 `npm run setup` 后，新开的终端会读取更新后的用户 PATH。
 
 ### 依赖和 Skill
 
-安装器将 JDT LS、[Lombok](https://projectlombok.org/) 和 kotlin-analyzer 下载到 `~/.local/share/il`，逐个校验 SHA-256。未找到能运行 JDT LS 的 JDK 25+ 时会下载独立的 Eclipse Temurin 25，不修改系统 JDK 和业务项目依赖。il 通过 Java 直接启动 Eclipse，保留 Lombok 生成成员的解析支持。
+安装器将 JDT LS、[Lombok](https://projectlombok.org/) 和 kotlin-analyzer 下载到用户目录（Windows 为 `%LOCALAPPDATA%\il`，macOS 为 `~/.local/share/il`），逐个校验 SHA-256。未找到能运行 JDT LS 的 JDK 25+ 时会下载独立的 Eclipse Temurin 25，不修改系统 JDK 和业务项目依赖。il 通过 Java 直接启动 Eclipse，保留 Lombok 生成成员的解析支持。
 
-[通用 Skill](skills/il/SKILL.md) 自动链接到 Codex 的 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 Claude Code 的 `~/.claude/skills/il`，两者随 il 更新。安装后可新开一个 Agent 会话。只在可信项目中使用，导入模型可能执行仓库构建工具的模型导出和依赖下载，代码分析在本机完成。
+[通用 Skill](skills/il/SKILL.md) 自动链接到 Codex 的 `$CODEX_HOME/skills/il`（默认 `~/.codex/skills/il`）和 Claude Code 的 `~/.claude/skills/il`，Windows 使用目录联接，macOS 使用符号链接，两者随 il 更新。安装后可新开一个 Agent 会话。只在可信项目中使用，导入模型可能执行仓库构建工具的模型导出和依赖下载，代码分析在本机完成。
 
 ### 使用与维护
 
@@ -66,7 +85,7 @@ il doctor
 | `il update` | 从原安装通道升级 CLI、语言服务版本和 Skill。源码方式执行快进拉取并重新构建 |
 | `il uninstall` | 按原安装通道移除 il、所管理的运行时与默认引擎和 Skill 链接。保留源码仓库、用户配置、索引和单独安装的 JetBrains 服务 |
 
-更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要释放索引占用的磁盘空间时，可在停止所有会话后自行清理 `~/Library/Caches/il`。切换安装方式建议先运行 `il uninstall`。
+更新和卸载会先停止本机 il 会话，影响共用会话的其他 Agent。需要释放索引占用的磁盘空间时，可在停止所有会话后自行清理本机缓存目录。切换安装方式建议先运行 `il uninstall`。
 
 切换到目标项目，直接执行查询。例如下面从一条接口方法找到调用者。
 
@@ -77,7 +96,7 @@ il callers 'UserService#selectUserNameById' --depth 2 --json
 il check --changed
 ```
 
-已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。依赖源码的文本位置形如 `il://标识/文件名:行:列`，整体加单引号传给 `il source` 即可。短位置依赖本机 `~/Library/Caches/il` 中的映射，重启服务后仍可用。清理缓存后需重新查定义。`--json` 保留原始 URI。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
+已有位置时可以直接传 `路径:行:列`。项目内的位置相对项目根，行列从 1 开始，列按 UTF-16 计。依赖源码的文本位置形如 `il://标识/文件名:行:列`，整体加单引号传给 `il source` 即可。短位置依赖本机缓存中的映射，重启服务后仍可用。清理缓存后需重新查定义。`--json` 保留原始 URI。下方 [8 条代码命令](#8-条代码命令的兼容约定) 和 [Agent 使用流程](#agent-使用流程) 包含更多用法。
 
 ### 服务管理
 
@@ -89,7 +108,7 @@ il check --changed
 | `il stop --server jdtls` | 只关闭当前项目的 Java 会话 |
 | `il stop` / `il stop --all` | 关闭当前项目或所有 il 会话，保留磁盘索引 |
 
-代码查询和服务管理命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。索引和套接字位于 `~/Library/Caches/il`，kotlin-analyzer 还管理自己的依赖与项目模型缓存。
+代码查询和服务管理命令可加 `--server ID` 限定服务。省略时，位置查询按文件选服务，符号查询合并相关服务，跨语言引用和调用者可由其他服务补充。默认空闲 900 秒后回收，每 5 秒检查一次。切换 worktree 后在对应目录执行即可。Windows 使用命名管道，本机缓存位于 `%LOCALAPPDATA%\il\cache`。macOS 使用 Unix Socket，缓存位于 `~/Library/Caches/il`。kotlin-analyzer 还管理自己的依赖与项目模型缓存。
 
 ### 结构化结果
 
@@ -106,7 +125,7 @@ il check --changed
 
 ### 代码与扩展
 
-[架构规格](SPEC.md) 定义模块边界。入口 [cli.ts](src/cli.ts) 先识别命令，再由命令决定是否发现项目。[注册表](src/registry.ts) 关联输入、处理器和结构化结果。[core](src/core) 只管理请求、工作空间、资源生命周期和 Unix Socket，语言适配和文件清单归 [Code](src/modules/code)。声明签名、字段和方法范围由 JVM 适配器使用 Tree-sitter 语法树补充。引用、实现和调用边来自语言服务。两个 Agent 可以同时查询不同服务，同一服务内按顺序同步文档。
+[架构规格](SPEC.md) 定义模块边界。入口 [cli.ts](src/cli.ts) 先识别命令，再由命令决定是否发现项目。[注册表](src/registry.ts) 关联输入、处理器和结构化结果。[core](src/core) 只管理请求、工作空间、资源生命周期和本机进程通信，语言适配和文件清单归 [Code](src/modules/code)。声明签名、字段和方法范围由 JVM 适配器使用 Tree-sitter 语法树补充。引用、实现和调用边来自语言服务。两个 Agent 可以同时查询不同服务，同一服务内按顺序同步文档。
 
 增加命令时在所属模块声明输入、输出与处理器，在注册表绑定标识，在 CLI 增加参数和渲染。标准 LSP 先用配置接入。需要专有就绪信号或虚拟源码协议时实现 [LanguageServerProvider](src/modules/code/provider.ts)。本项目代码采用 [Apache-2.0](LICENSE)，上游改编见 [NOTICE](NOTICE)，单独安装的服务保留各自许可证。
 
@@ -160,8 +179,8 @@ il check --changed
 | 环境变量 | 用途 |
 | --- | --- |
 | `IL_CONFIG` | 选择用户控制的配置文件，可为不同项目指定不同配置 |
-| `IL_JDT_JAVA_HOME` | JDT LS 运行时，默认从 macOS 查找 JDK 25 或更高版本 |
-| `IL_JAVA_HOME` | 项目 JDK。未指定时读取 Maven 根 POM 的 Java 版本属性，再使用 JAVA_HOME 或系统 JDK |
+| `IL_JDT_JAVA_HOME` | JDT LS 运行时，自动查找 JDK 25 或更高版本，缺失时使用独立安装的 Temurin |
+| `IL_JAVA_HOME` | 项目 JDK。未指定时读取 Maven 根 POM 的 Java 版本属性，再使用 JAVA_HOME 或系统 JDK。Windows 支持 JAVA_HOME_17_X64 等版本变量和 PATH 中的 javac |
 | `IL_MAVEN_OFFLINE=1` | 让 JDT LS 用本地 Maven 缓存导入，不改变 kotlin-analyzer 的 Maven 导出 |
 
 环境变量在服务启动时生效。更换 JDK 或调整构建工具环境时先运行 `il stop`。若要使用可选的 JetBrains，在源码仓库单独执行 `npm run server`，阅读安装目录的协议，按输出由本人确认并办理授权，最后在选用它的配置中设置 `{"jetbrains":true}`。默认安装和启动不检查其授权。
@@ -301,7 +320,7 @@ Agent 根据位置定位问题，对照本次改动判断归属。若工作树�
 
 ## 发布维护
 
-维护者更新 `package.json` 和锁文件中的版本后，推送与版本匹配的 `v*` 标签。[Release 工作流](.github/workflows/release.yml) 用锁定依赖构建 `il.tgz`、两种 macOS 架构的完整归档、SHA-256 文件和 `il.rb`。本地执行 `npm run release` 可将相同格式的产物写到 `release/`。
+维护者更新 `package.json` 和锁文件中的版本后，推送与版本匹配的 `v*` 标签。[Release 工作流](.github/workflows/release.yml) 用锁定依赖构建 `il.tgz`、Windows x64 和两种 macOS 架构的完整归档、SHA-256 文件和 `il.rb`。本地执行 `npm run release` 可将相同格式的产物写到 `release/`。
 
 [Tap 工作流](https://github.com/jinyue-0525/homebrew-tap/actions/workflows/update-il.yml) 每 6 小时同步最新稳定版的公式，也可手动触发。npm 已将本仓库的 `release.yml` 设为 Trusted Publisher，仓库变量 `NPM_TRUSTED_PUBLISHING=true` 开启 GitHub OIDC 发布。后续标签会把同一份 `il.tgz` 发布到 npm。
 

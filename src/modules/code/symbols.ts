@@ -1,3 +1,4 @@
+import { inProject } from '../../core/platform.js'
 import type { SymbolType } from './contracts.js'
 import { basename } from 'node:path'
 import { messages } from '../../messages.js'
@@ -123,7 +124,7 @@ export class Symbols {
     const matches: Target[] = []
     for (const sym of result ?? []) {
       const { uri } = sym.location
-      const local = uri.startsWith(Transport.file) && fileURLToPath(uri).startsWith(s.root + '/')
+      const local = uri.startsWith(Transport.file) && inProject(s.root, fileURLToPath(uri))
       if (local && !language(s.project.server, fileURLToPath(uri))) continue
       if (plan && !plan.accept(sym, local)) continue
       const at = 'range' in sym.location ? sym.location.range.start : undefined
@@ -149,7 +150,7 @@ export class Symbols {
 
   async named(input: string, fuzzy: boolean) {
     const all = await this.workspace.map(this.workspace.engines, s => this.search(s, input, fuzzy))
-    const local = all.filter(d => d.uri.startsWith(Transport.file) && fileURLToPath(d.uri).startsWith(this.workspace.root + '/'))
+    const local = all.filter(d => d.uri.startsWith(Transport.file) && inProject(this.workspace.root, fileURLToPath(d.uri)))
     let items = merge(local.length ? local : all, key)
     if (!local.length && items.length > 1) {
       const seen = new Map<string, Target>()

@@ -1,5 +1,8 @@
 import { Origin, type SymbolType } from '../contracts.js'
 import { Languages, BuildInputs } from './jvm-config.js'
+import { windows } from '../../../core/platform.js'
+import { runtimeJdk } from './build.js'
+import { delimiter, join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +12,8 @@ import { parse, registerDynamicLanguage, type SgNode, type Pos } from '@ast-grep
 import java from '@ast-grep/lang-java'
 import kotlin from '@ast-grep/lang-kotlin'
 
+// The Windows grammars load the Visual C++ runtime shipped with the JDK.
+if (windows) process.env.PATH += delimiter + join(runtimeJdk(), 'bin')
 registerDynamicLanguage({ java, kotlin })
 const position = (p: Pos) => ({ line: p.line, character: p.column })
 const child = (node: SgNode, ...kinds: string[]) => node.namedChildren().find(n => kinds.includes(String(n.kind())))

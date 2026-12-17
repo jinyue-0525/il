@@ -1,5 +1,6 @@
 import { Transport } from './protocol.js'
-import { relative } from 'node:path'
+import { isAbsolute, relative } from 'node:path'
+import { inProject, pathKey, portablePath, windows } from '../../core/platform.js'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Position, Range } from 'vscode-languageserver-protocol/node'
 import type { Place, SymbolResult, SymbolType } from './contracts.js'
@@ -15,18 +16,21 @@ export interface Target extends Point {
 
 export function toPoint(place: Place): Point {
   return {
-    uri: place.path.startsWith('/') ? pathToFileURL(place.path).href : place.path,
+    uri: isAbsolute(place.path) ? pathToFileURL(place.path).href : place.path,
     position: { line: place.line - 1, character: place.column - 1 }
   }
 }
 
+export const documentKey = (uri: string) =>
+  windows && uri.startsWith(Transport.file) ? pathKey(fileURLToPath(uri)) : uri
+
 export function key(p: Point) {
-  return p.uri + ':' + p.position.line + ':' + p.position.character
+  return documentKey(p.uri) + ':' + p.position.line + ':' + p.position.character
 }
 export function location(root: string, p: Point): Place {
   const file = p.uri.startsWith(Transport.file) ? fileURLToPath(p.uri) : p.uri
   return {
-    path: file.startsWith(root + '/') ? relative(root, file) : file,
+    path: isAbsolute(file) && inProject(root, file) ? portablePath(relative(root, file)) : file,
     line: p.position.line + 1, column: p.position.character + 1
   }
 }

@@ -4,7 +4,7 @@ import * as LSP from 'vscode-languageserver-protocol/node'
 import { existsSync, globSync } from 'node:fs'
 import { Jdt, Kotlin, ProjectMarkers as markers, Engines, Languages, Binaries, jdtHome, Schemes } from './jvm-config.js'
 import { Progress } from '../protocol.js'
-import { basename, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { LanguageServerProvider, ServerConfig } from '../provider.js'
 import { javaVersion, jdk, projectRoot, runtimeJdk } from './build.js'
@@ -21,7 +21,7 @@ const vmArgs = ['-javaagent:' + Binaries.lombok, '-Djava.import.generatesMetadat
 const equinoxArgs = [
   '-Declipse.application=org.eclipse.jdt.ls.core.id1', '-Declipse.product=org.eclipse.jdt.ls.core.product',
   '-Dosgi.bundles.defaultStartLevel=4', '-Dosgi.checkConfiguration=true',
-  '-Dosgi.sharedConfiguration.area=' + join(jdtHome, 'config_mac'),
+  '-Dosgi.sharedConfiguration.area=' + pathToFileURL(join(jdtHome, Jdt.configuration)).href,
   '-Dosgi.sharedConfiguration.area.readOnly=true', '-Dosgi.configuration.cascaded=true',
   '-Djdk.xml.maxGeneralEntitySizeLimit=0', '-Djdk.xml.totalEntitySizeLimit=0',
   '--add-modules=ALL-SYSTEM', '--add-opens=java.base/java.util=ALL-UNNAMED',
@@ -31,7 +31,7 @@ const common = {
   root: projectRoot,
   ...jvmAdapter,
   availability({ server }) {
-    if (server.command[0].startsWith('/') && !existsSync(server.command[0])) {
+    if (isAbsolute(server.command[0]) && !existsSync(server.command[0])) {
       return messages.install(Object.values(server.languages).join('/'), server.id)
     }
     return undefined
@@ -52,9 +52,10 @@ export const jdtls: LanguageServerProvider = {
     const sdk = jdk(root)
     const version = javaVersion(sdk).split('.')[0]
     const runtime = runtimeJdk()
+    const plugins = join(jdtHome, 'plugins')
     const launch = server.command[0] === Binaries.jdt
-      ? [join(runtime, 'bin/java'), ...equinoxArgs, ...vmArgs, '-jar',
-          ...globSync(join(jdtHome, 'plugins/org.eclipse.equinox.launcher_*.jar'))]
+      ? [join(runtime, Binaries.java), ...equinoxArgs, ...vmArgs, '-jar',
+          ...globSync(Jdt.launcher, { cwd: plugins }).map(name => join(plugins, name))]
       : [...server.command, ...vmArgs.map(arg => '--jvm-arg=' + arg)]
     const settings = { java: Object.assign({
       autobuild: { enabled: false },

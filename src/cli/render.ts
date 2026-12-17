@@ -1,3 +1,4 @@
+import { portablePath } from '../core/platform.js'
 import { relative, resolve } from 'node:path'
 import { messages } from '../messages.js'
 import { formatLocation as at } from './location.js'
@@ -81,7 +82,7 @@ function totals(files: FileReport[]) {
 
 export function present(command: Command, results: Result[], json: boolean) {
   const files = results.flatMap(r => r.command === Cmd.check ? r.data?.files.map(f => ({
-    ...f, path: relative(process.cwd(), resolve(r.root, f.path))
+    ...f, path: portablePath(relative(process.cwd(), resolve(r.root, f.path)))
   })) ?? [] : [])
   const groups = Map.groupBy(files, f => f.language + divider + f.server)
   const summary = command === Cmd.check ? {

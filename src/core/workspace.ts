@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { cacheDirectory, home, pathKey, windows } from './platform.js'
 
-const configFile = process.env.IL_CONFIG ?? join(homedir(), '.config/il/config.json')
+const configFile = process.env.IL_CONFIG ?? join(home, '.config/il/config.json')
 if (process.env.IL_CONFIG) process.env.IL_CONFIG = resolve(configFile)
 export const config: Record<string, unknown> = process.env.IL_CONFIG || existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : {}
 export const GitDirectory = '.git'
 export const SocketExtension = '.sock'
 const cacheKeyLength = 16
-export const cache = join(homedir(), 'Library/Caches/il')
+export const cache = cacheDirectory
 export const fingerprint = (key: string) => createHash('sha256').update(JSON.stringify([key, config])).digest('hex').slice(0, cacheKeyLength)
-export const socketPath = (root: string) => join(cache, fingerprint(root) + SocketExtension)
+export const socketPath = (root: string) =>
+  join(cache, fingerprint(windows ? pathKey(home + '\0' + root) : root) + SocketExtension)
+export const endpoint = (socket: string) => windows ? '\\\\.\\pipe\\il-' + basename(socket, SocketExtension) : socket
 
 export function ancestors(dir: string) {
   const dirs = []

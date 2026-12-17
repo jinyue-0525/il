@@ -9,14 +9,19 @@ npm run build
 filename=$(npm pack --silent --pack-destination "$out")
 mv "$out/$filename" "$out/il.tgz"
 
-for arch in arm64 x64; do
+for target in darwin-arm64 darwin-x64 win32-x64; do
+  os="${target%-*}"
+  arch="${target#*-}"
   stage=$(mktemp -d "$out/.stage.XXXXXXXX")
   mkdir "$stage/il"
   tar -xzf "$out/il.tgz" --strip-components=1 -C "$stage/il"
-  cp package-lock.json install.sh "$stage/il/"
-  cp bin/il-local "$stage/il/bin/"
-  (cd "$stage/il" && npm ci --os=darwin --cpu="$arch" --omit=dev --ignore-scripts --no-audit --no-fund)
-  archive="il-darwin-$arch.tar.gz"
+  cp package-lock.json "$stage/il/"
+  case "$os" in
+    darwin) cp install.sh "$stage/il/"; cp bin/il-local "$stage/il/bin/" ;;
+    win32) cp install.ps1 "$stage/il/"; cp bin/il.cmd "$stage/il/bin/" ;;
+  esac
+  (cd "$stage/il" && npm ci --os="$os" --cpu="$arch" --omit=dev --ignore-scripts --no-bin-links --no-audit --no-fund)
+  archive="il-$target.tar.gz"
   COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$stage" il
   rm -r "$stage"
   (cd "$out" && shasum -a 256 "$archive" > "$archive.sha256")

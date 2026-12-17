@@ -1,3 +1,4 @@
+import { inProject } from '../../core/platform.js'
 import { messages } from '../../messages.js'
 import { Cmd, State, Direction } from './contracts.js'
 import { Features, Severity, Transport } from './protocol.js'
@@ -144,7 +145,7 @@ async function calls(symbols: Symbols, root: Target, incoming: boolean, depth: n
     const rows: Edge[] = []
     for (const { node, site, servers } of merge(edges, e => key(e.site) + '/' + key(e.node))) {
       const cycle = path.includes(key(node))
-      const boundary = !node.uri.startsWith(Transport.file) || !fileURLToPath(node.uri).startsWith(ctx.root + '/')
+      const boundary = !node.uri.startsWith(Transport.file) || !inProject(ctx.root, fileURLToPath(node.uri))
       const children = !cycle && !boundary && path.length < depth ? await visit(node, [...path, key(node)]) : []
       rows.push({ node: describe(ctx.root, node), site: location(ctx.root, site), servers, cycle, boundary, children })
     }

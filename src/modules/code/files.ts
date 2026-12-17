@@ -1,3 +1,4 @@
+import { portablePath } from '../../core/platform.js'
 import { FileChangeType } from 'vscode-languageserver-protocol/node'
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, statSync, watch, type FSWatcher } from 'node:fs'
@@ -8,7 +9,8 @@ import { servers, provider, gitBufferBytes } from './projects.js'
 const inputs = [...new Set(servers.flatMap(s => provider(s).buildInputs ?? []))]
 const extensions = [...new Set(servers.flatMap(s => Object.keys(s.languages)))]
 
-const ignored = (file: string) => {
+const ignored = (name: string) => {
+  const file = portablePath(name)
   const dirs = file.split('/src/')[0].split('/')
   return !file.startsWith('src/') && dirs.some(dir => [GitDirectory, 'build', 'target', 'node_modules', '.gradle', '.idea'].includes(dir))
 }
@@ -43,7 +45,7 @@ export class FileIndex {
     for (const name of inventory(root)) {
       const file = join(root, name)
       const stat = statSync(file, { throwIfNoEntry: false })
-      if (stat?.isFile()) this.update(file, stat.ctimeMs, false)
+      if (stat?.isFile()) this.update(file, stat.mtimeMs, false)
     }
   }
 
@@ -78,7 +80,7 @@ export class FileIndex {
         if (!stat && !this.times.has(file) && !extname(file)) {
           for (const path of this.times.keys()) if (path.startsWith(file + sep)) this.dirty.add(path)
         }
-        this.update(file, stat?.ctimeMs)
+        this.update(file, stat?.mtimeMs)
       }
     }
     this.dirty.clear()

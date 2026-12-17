@@ -1,6 +1,7 @@
 import { Transport } from '../protocol.js'
 import { Origin } from '../contracts.js'
 import { messages } from '../../../messages.js'
+import { tar, windows } from '../../../core/platform.js'
 import * as LSP from 'vscode-languageserver-protocol/node'
 // Adapted from intellij-lsp.nvim launch, progress and decompiler, and ij-lsp-sbx-kit daemon.js. See NOTICE.
 import { createHash } from 'node:crypto'
@@ -90,7 +91,10 @@ export const jetbrains: LanguageServerProvider = {
       if (archive && existsSync(archive[0])) {
         const [zip, entry] = archive
         const className = entry.split('$')[0].replace(/\.class$/, '')
-        const raw = spawnSync('/usr/bin/unzip', ['-p', zip, className + (item.language === 'java' ? '.java' : '.kt')], { encoding: 'utf8' })
+        const path = className + (item.language === Languages.java ? '.java' : '.kt')
+        const raw = windows
+          ? spawnSync(tar, ['-xOf', zip, path], { encoding: 'utf8', windowsHide: true })
+          : spawnSync('/usr/bin/unzip', ['-p', zip, path], { encoding: 'utf8' })
         if (raw.status === 0 && raw.stdout.trim() === item.code.trim()) source.origin = Origin.dependency
       }
     }

@@ -1,5 +1,5 @@
 import { messages } from '../../../messages.js'
-import { homedir } from 'node:os'
+import { dataDirectory, executable, windows } from '../../../core/platform.js'
 import { join } from 'node:path'
 
 export const Engines = { java: 'jdtls', kotlin: 'kotlin-analyzer', idea: 'jetbrains' } as const
@@ -9,11 +9,13 @@ export const GradleSettings = ['settings.gradle.kts', 'settings.gradle']
 export const MavenPom = 'pom.xml'
 export const ProjectMarkers = [MavenPom, ...GradleSettings]
 export const BuildInputs = [...ProjectMarkers, 'build.gradle', 'build.gradle.kts', 'gradle.properties', 'libs.versions.toml']
-export const InstallPath = join(homedir(), '.local/share/il')
+export const InstallPath = dataDirectory
 export const JavaHome = '/usr/libexec/java_home'
 export const Importer = { maven: 'maven', gradle: 'gradle' } as const
 
 export const Jdt = {
+  configuration: windows ? 'config_win' : 'config_mac',
+  launcher: 'org.eclipse.equinox.launcher_*.jar',
   status: 'language/status', ready: 'ServiceReady', error: 'Error',
   validate: 'java/validateDocument', contents: 'java/classFileContents',
   classpathFailure: "is not on its project's build path",
@@ -42,14 +44,15 @@ export const managedJdk = join(InstallPath, 'temurin-' + Releases.temurin + '-' 
 export const jdtMinimum = 25
 const kotlinHome = join(InstallPath, 'kotlin-analyzer-' + Releases.kotlin)
 const ideaHome = join(InstallPath, Releases.idea)
-const ideaBundle = join(ideaHome, 'intellij-server-2027.1')
+const ideaBundle = windows ? ideaHome : join(ideaHome, 'intellij-server-2027.1')
 export const Binaries = {
-  javaHome: join(managedJdk, 'Contents/Home'),
-  jdt: join(jdtHome, 'bin/jdtls'),
+  javaHome: windows ? managedJdk : join(managedJdk, 'Contents/Home'),
+  java: join('bin', executable('java')),
+  jdt: join(jdtHome, windows ? 'bin/jdtls.bat' : 'bin/jdtls'),
   lombok: join(InstallPath, 'lombok-' + Releases.lombok + '.jar'),
-  kotlin: join(kotlinHome, Engines.kotlin),
-  idea: join(ideaBundle, 'bin/intellij-server'),
-  router: join(ideaBundle, 'bin/lsp-router'),
+  kotlin: join(kotlinHome, executable(Engines.kotlin)),
+  idea: join(ideaBundle, 'bin', executable('intellij-server')),
+  router: join(ideaBundle, 'bin', executable('lsp-router')),
   receipt: join(ideaHome, 'accepted-eula'),
   agreement: join(ideaBundle, 'EULA.txt')
 } as const

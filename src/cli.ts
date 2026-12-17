@@ -1,3 +1,4 @@
+import { portablePath } from './core/platform.js'
 import { messages } from './messages.js'
 import { Cmd, State } from './modules/code/contracts.js'
 import { existsSync } from 'node:fs'
@@ -79,7 +80,7 @@ async function execute(req: Invocation): Promise<Result[]> {
       if (result && result.data) return result
       const reason = result ? result.problems?.[0].message : messages.noMarker
       const files: FileReport[] = group.map(m => ({
-        path: relative(root ?? cwd, m.file), language: m.language, server: m.server, reason
+        path: portablePath(relative(root ?? cwd, m.file)), language: m.language, server: m.server, reason
       }))
       return { command: Cmd.check, root: root ?? cwd, status: State.partial, data: { files } }
     }))
