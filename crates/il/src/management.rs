@@ -125,6 +125,13 @@ fn update_path(exe: &Path, installing: bool) -> Result<()> {
     }
     Ok(())
 }
+fn remove_skill_link(path:&Path)->Result<()> {
+    #[cfg(windows)]
+    fs::remove_dir(path)?;
+    #[cfg(unix)]
+    fs::remove_file(path)?;
+    Ok(())
+}
 fn setup(exe: &Path, method: &str) -> Result<()> {
     let store = data_directory();
     fs::create_dir_all(&store)?;
@@ -146,10 +153,11 @@ fn setup(exe: &Path, method: &str) -> Result<()> {
                 "{OCCUPIED} {}",
                 path.display()
             );
-            #[cfg(unix)]
-            fs::remove_file(&path)?;
-            #[cfg(windows)]
-            junction::delete(&path)?;
+            remove_skill_link(&path)?;
+        }
+        #[cfg(windows)]
+        if path.is_dir() && fs::read_dir(&path)?.next().is_none() {
+            fs::remove_dir(&path)?;
         }
         ensure!(!path.exists(), "{OCCUPIED} {}", path.display());
         #[cfg(unix)]
@@ -253,10 +261,7 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     daemon::all(true).await?;
     for path in skills()? {
         if fs::read_link(&path).is_ok_and(|s| dunce::simplified(&s) == dir.join("skill")) {
-            #[cfg(unix)]
-            fs::remove_file(path)?;
-            #[cfg(windows)]
-            junction::delete(path)?;
+            remove_skill_link(&path)?;
         }
     }
     if matches!(method, RELEASE | SOURCE) {
