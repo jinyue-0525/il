@@ -86,6 +86,7 @@ impl Watcher {
 }
 
 pub struct Document {
+    uri: String,
     text: String,
     version: i32,
     /// An overlay hides the file on disk.
@@ -225,11 +226,13 @@ impl Session {
         let stale = {
             let documents = self.0.documents.lock();
             let stale = documents.iter().filter(|(_, document)| document.stale);
-            stale.map(|(file, _)| file.clone()).collect::<Vec<_>>()
+            stale
+                .map(|(name, document)| (name.clone(), document.uri.clone()))
+                .collect::<Vec<_>>()
         };
-        for file in stale {
-            self.validate(&uri(&file)?).await?;
-            if let Some(document) = self.0.documents.lock().get_mut(&file) {
+        for (name, uri) in stale {
+            self.validate(&uri).await?;
+            if let Some(document) = self.0.documents.lock().get_mut(&name) {
                 document.stale = false;
             }
         }
@@ -268,6 +271,7 @@ impl Session {
             document.overlaid = overlaid;
             return Ok(());
         }
+        let source = uri.to_owned();
         let uri = self.map_uri(uri, true)?;
         let opened = documents.contains_key(&name);
         if opened {
@@ -289,6 +293,7 @@ impl Session {
         documents.insert(
             name,
             Document {
+                uri: source,
                 text,
                 version,
                 overlaid,
