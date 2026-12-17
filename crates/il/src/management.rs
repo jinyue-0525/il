@@ -125,7 +125,7 @@ fn update_path(exe: &Path, installing: bool) -> Result<()> {
     }
     Ok(())
 }
-fn remove_skill_link(path:&Path)->Result<()> {
+fn remove_skill_link(path: &Path) -> Result<()> {
     #[cfg(windows)]
     fs::remove_dir(path)?;
     #[cfg(unix)]

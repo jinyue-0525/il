@@ -55,7 +55,7 @@ impl Project {
 }
 pub type Projects = Vec<Arc<Project>>;
 
-fn excluded(path: &Path) -> bool {
+pub(super) fn excluded(path: &Path) -> bool {
     path.iter()
         .filter_map(|p| p.to_str())
         .any(|s| EXCLUDED.contains(&s))
@@ -192,6 +192,8 @@ pub struct Index {
     projects: Projects,
     dirty: Arc<Mutex<HashSet<PathBuf>>>,
     _watch: RecommendedWatcher,
+    #[cfg(target_os = "macos")]
+    events: super::events::Events,
 }
 impl Index {
     pub fn new(root: &Path, cfg: &Config) -> Result<Self> {
@@ -217,6 +219,8 @@ impl Index {
         let files = inventory(root)?;
         let projects = roots(root, &files, cfg)?;
         Ok(Self {
+            #[cfg(target_os = "macos")]
+            events: super::events::Events::new(root, &files, cfg)?,
             root: root.into(),
             files,
             projects,
@@ -226,6 +230,8 @@ impl Index {
     }
     pub fn snapshot(&mut self, cfg: &Config) -> Result<(Projects, Vec<Change>)> {
         let mut paths = std::mem::take(&mut *self.dirty.lock());
+        #[cfg(target_os = "macos")]
+        self.events.collect(&self.files, &mut paths)?;
         if paths.is_empty() {
             return Ok((self.projects.clone(), vec![]));
         }
@@ -265,6 +271,8 @@ impl Index {
             let allowed = git(&self.root, &args)?.into_iter().collect::<HashSet<_>>();
             paths.retain(|p| !p.is_file() || self.files.contains(p) || allowed.contains(p));
         }
+        #[cfg(target_os = "macos")]
+        self.events.refresh(&paths, cfg)?;
         for file in paths {
             if file.is_dir() {
                 continue;

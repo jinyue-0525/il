@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-store="$HOME/.local/share/il"
-export PATH="$store/node/bin:$PATH"
-exec node "$store/cli/bin/il" "$@"

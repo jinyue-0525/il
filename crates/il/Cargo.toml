@@ -34,3 +34,7 @@ sha2 = "0.10"
 [target.'cfg(windows)'.dependencies]
 junction = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation","Win32_System_Pipes"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue = "1.2"
+rlimit = "0.11"

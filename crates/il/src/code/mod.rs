@@ -1,4 +1,6 @@
 mod config;
+#[cfg(target_os = "macos")]
+mod events;
 mod files;
 mod pool;
 mod provider;
