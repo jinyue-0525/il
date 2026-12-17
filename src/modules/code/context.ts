@@ -8,7 +8,8 @@ import type { Project } from './provider.js'
 import { language, provider } from './projects.js'
 import type { Session } from './session.js'
 import { Code } from './pool.js'
-import type { Command, Request, Problem } from './contracts.js'
+import { location, type Target } from './points.js'
+import type { Command, Request, Problem, SymbolResult } from './contracts.js'
 
 export class CodeRequest {
   readonly root: string
@@ -32,6 +33,13 @@ export class CodeRequest {
     this.engines = this.code.index.projects.filter(p => p.root === this.root && (!this.selector || this.selector === p.server.id) &&
       (!request.engines || request.engines.includes(p.server.id)))
     if (!this.engines.length && request.command !== Cmd.start && request.command !== Cmd.languages) throw new Error(messages.noSources + ' ' + this.root)
+  }
+
+  describe(target: Target): SymbolResult {
+    const file = target.uri.startsWith(Transport.file) ? fileURLToPath(target.uri) : undefined
+    const server = this.engines.find(p => target.servers.includes(p.server.id))?.server
+    return { kind: target.kind, signature: target.signature, location: location(this.root, target),
+      language: file && server ? language(server, file) : undefined, servers: target.servers }
   }
 
   candidates(uri: string, supplement = false) {

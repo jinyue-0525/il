@@ -17,8 +17,9 @@ function parse(language: string, text: string) {
   if (!parser) {
     // The Windows grammars need the Visual C++ runtime from the provisioned JDK.
     if (windows) process.env.PATH += delimiter + join(runtimeJdk(), 'bin')
-    parser = require('@ast-grep/napi') as typeof import('@ast-grep/napi')
-    parser.registerDynamicLanguage({ java: require('@ast-grep/lang-java'), kotlin: require('@ast-grep/lang-kotlin') })
+    const api: typeof import('@ast-grep/napi') = require('@ast-grep/napi')
+    api.registerDynamicLanguage({ java: require('@ast-grep/lang-java'), kotlin: require('@ast-grep/lang-kotlin') })
+    parser = api
   }
   return parser.parse(language, text)
 }

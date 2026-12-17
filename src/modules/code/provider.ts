@@ -18,6 +18,8 @@ export interface ServerConfig {
   initializationOptions?: Record<string, unknown>
   env?: NodeJS.ProcessEnv
   readyProgress?: string
+  readyDocument?: 'symbol' | 'diagnostic'
+  documentFallback?: boolean
 }
 
 export interface Project {
@@ -67,7 +69,7 @@ export interface LanguageServerProvider {
   root(dirs: string[], server: ServerConfig): string | undefined
   auxiliary?: boolean
   wholeFile?: string[]
-  fileReferences?(uri: string, connection: ProtocolConnection): Promise<Location[]>
+  fileReferences?(uri: string, session: Session): Promise<Location[]>
   openFiles?(project: Project): string[]
   restart?(before: Project, after: Project): boolean
   prepare?(project: Project, servers: ServerConfig[]): Promise<void>

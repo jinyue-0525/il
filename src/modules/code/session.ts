@@ -150,6 +150,15 @@ export class Session {
       await imported
       const files = this.adapter.openFiles?.(project)
       if (files) for (const file of files) await this.open(pathToFileURL(file).href)
+      if (project.server.readyDocument && this.supports(Features.outline)) {
+        const file = project.files?.keys().next().value
+        if (file) {
+          const uri = pathToFileURL(file).href
+          await this.open(uri)
+          if (project.server.readyDocument === 'diagnostic') await this.diagnose(uri)
+          else await this.request(LSP.DocumentSymbolRequest.method, { textDocument: { uri } })
+        }
+      }
       this.readyMs = Date.now() - this.started
     }
     this.ready = Promise.race([handshake(), failed.promise])
@@ -170,6 +179,10 @@ export class Session {
     const capabilities = Object.values(Features)
       .filter(feature => this.supports(feature) || this.initialized && feature === Features.check && this.adapter.validate)
       .map(feature => feature.key.slice(0, -'Provider'.length))
+    if (this.diagnostics.size || this.project.server.diagnostics === 'push') {
+      capabilities.push(LSP.PublishDiagnosticsNotification.method)
+    }
+    if (this.capabilities.workspace?.textDocumentContent) capabilities.push(LSP.TextDocumentContentRequest.method)
     return { id: this.id, root: this.root, pid, state, reason: this.failure?.message, readyMs: this.readyMs, capabilities }
   }
 

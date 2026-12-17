@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { cache, endpoint, socketPath, SocketExtension } from './workspace.js'
+import { exclusive } from './lock.js'
 import { windows } from './platform.js'
 
 export function sockets() {
@@ -49,11 +50,14 @@ export async function invoke<R>(root: string, input: unknown, start: boolean, so
   }
   if (!start) return
   mkdirSync(cache, { recursive: true, mode: 0o700 })
-  await new Promise<void>((resolve, reject) => {
-    const child = fork(new URL('../daemon.js', import.meta.url), [], { cwd: root, stdio: 'ignore', detached: true, windowsHide: true })
-    child.on('error', reject)
-    child.once('exit', code => reject(new Error(messages.daemonFailed + ' ' + code)))
-    child.once('message', () => { child.disconnect(); child.unref(); resolve() })
+  await exclusive(socket, async () => {
+    if (existsSync(socket)) return
+    await new Promise<void>((resolve, reject) => {
+      const child = fork(new URL('../daemon.js', import.meta.url), [], { cwd: root, stdio: 'ignore', detached: true, windowsHide: true })
+      child.on('error', reject)
+      child.once('exit', code => reject(new Error(messages.daemonFailed + ' ' + code)))
+      child.once('message', () => { child.disconnect(); child.unref(); resolve() })
+    })
   })
   return send<R>(socket, input, signal)
 }

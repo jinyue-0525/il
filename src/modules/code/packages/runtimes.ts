@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { executable, windows } from '../../../core/platform.js'
 import { download, extract, run, stage, store, withLock } from './storage.js'
@@ -80,7 +80,7 @@ export async function ensureRuntime(runtime: Runtime) {
     }
     case Runtime.dotnet: {
       const dotnet = local(runtime)
-      if (dotnet && requiredDotnet.test((await run(dotnet, ['--list-sdks'], options)).stdout)) return dotnet
+      if (dotnet && requiredDotnet.test((await run(dotnet, ['--list-sdks'], options)).stdout)) return realpathSync(dotnet)
       break
     }
   }

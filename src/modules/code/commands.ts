@@ -6,7 +6,7 @@ import * as LSP from 'vscode-languageserver-protocol/node'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { CallHierarchyItem, CallHierarchyIncomingCall, CallHierarchyOutgoingCall, Location, Position } from 'vscode-languageserver-protocol/node'
 import type { Command, Edge, FileReport, Input, Outcome, Output, Reference } from './contracts.js'
-import { contains, describe, key, location, merge, toPoint, type Point, type Target } from './points.js'
+import { contains, key, location, merge, toPoint, type Point, type Target } from './points.js'
 import { CodeRequest } from './context.js'
 import { extract, point, Symbols } from './symbols.js'
 import { language, provider } from './projects.js'
@@ -41,7 +41,7 @@ function lookup<K extends Lookup>(command: K, run: (symbols: Symbols, target: Ta
       if (!matches.length) throw new CommandError(State.unsupported, messages.noRange)
     }
     if (!matches.length) return { status: State.empty }
-    if (matches.length > 1) return { status: State.ambiguous, candidates: matches.map(m => describe(ctx.root, m)) }
+    if (matches.length > 1) return { status: State.ambiguous, candidates: matches.map(m => ctx.describe(m)) }
     if (command !== Cmd.source) ctx.coverage()
     const data = await run(symbols, matches[0], input)
     const empty = ('references' in data && !data.references.length) ||
@@ -57,7 +57,7 @@ const refs = lookup(Cmd.refs, async (symbols, target) => {
     await s.open(target.uri)
     const whole = s.adapter.wholeFile?.includes(language(s.project.server, fileURLToPath(target.uri))) &&
       !target.position.line && !target.position.character
-    const refs = whole && s.adapter.fileReferences ? await s.adapter.fileReferences(target.uri, s.connection) :
+    const refs = whole && s.adapter.fileReferences ? await s.adapter.fileReferences(target.uri, s) :
       await s.request<Location[] | null>(LSP.ReferencesRequest.method,
       { ...params(target), context: { includeDeclaration: false } })
     const rows = []
@@ -73,12 +73,12 @@ const refs = lookup(Cmd.refs, async (symbols, target) => {
   const references: Reference[] = merge(hits, key).sort((a,b) => a.uri.localeCompare(b.uri) ||
     a.position.line - b.position.line || a.position.character - b.position.character)
     .map(row => ({ location: location(ctx.root, row), servers: row.servers, text: row.text }))
-  return { declaration: describe(ctx.root, target), references, fileCount: new Set(references.map(r => r.location.path)).size }
+  return { declaration: ctx.describe(target), references, fileCount: new Set(references.map(r => r.location.path)).size }
 })
 
 const symbol: Handler<typeof Cmd.symbol> = async (ctx, input) => {
   const items = await new Symbols(ctx).named(input.keyword, true)
-  return { status: items.length ? State.ok : State.empty, data: { symbols: items.map(t => describe(ctx.root, t)) } }
+  return { status: items.length ? State.ok : State.empty, data: { symbols: items.map(t => ctx.describe(t)) } }
 }
 
 const def: Handler<typeof Cmd.def> = async (ctx, { position }) => {
@@ -86,7 +86,7 @@ const def: Handler<typeof Cmd.def> = async (ctx, { position }) => {
   const pos = toPoint(position)
   const targets = merge(await ctx.map(ctx.candidates(pos.uri), s => symbols.resolve(s, pos)), key)
   if (!targets.length) ctx.coverage()
-  const definitions = targets.map(t => describe(ctx.root, t))
+  const definitions = targets.map(t => ctx.describe(t))
   return { status: !targets.length ? State.empty : targets.length > 1 ? State.ambiguous : State.ok, data: { definitions } }
 }
 
@@ -94,15 +94,15 @@ const impl = lookup(Cmd.impl, async (symbols, target) => {
   const ctx = symbols.workspace
   const found = await ctx.map(ctx.candidates(target.uri, true),
     s => symbols.resolve(s, target, LSP.ImplementationRequest.method))
-  const implementations = merge(found, key).filter(t => key(t) !== key(target)).map(t => describe(ctx.root, t))
-  return { declaration: describe(ctx.root, target), implementations }
+  const implementations = merge(found, key).filter(t => key(t) !== key(target)).map(t => ctx.describe(t))
+  return { declaration: ctx.describe(target), implementations }
 })
 
 const source = lookup(Cmd.source, async (symbols, item) => {
   const ctx = symbols.workspace
   const [project] = ctx.engines.filter(p => item.servers.includes(p.server.id))
   const doc = await ctx.use(project, s => symbols.read(s, item.uri))
-  const declaration = describe(ctx.root, item)
+  const declaration = ctx.describe(item)
   if (!doc || !item.range) {
     throw new CommandError(State.unsupported, messages.noRange)
   }
@@ -154,7 +154,7 @@ async function calls(symbols: Symbols, root: Target, incoming: boolean, depth: n
       const cycle = path.includes(key(node))
       const boundary = !node.uri.startsWith(Transport.file) || !inProject(ctx.root, fileURLToPath(node.uri))
       const children = !cycle && !boundary && path.length < depth ? await visit(node, [...path, key(node)]) : []
-      rows.push({ node: describe(ctx.root, node), site: location(ctx.root, site), servers, cycle, boundary, children })
+      rows.push({ node: ctx.describe(node), site: location(ctx.root, site), servers, cycle, boundary, children })
     }
     return rows
   }
@@ -162,11 +162,11 @@ async function calls(symbols: Symbols, root: Target, incoming: boolean, depth: n
 }
 
 const callers = lookup(Cmd.callers, async (symbols, target, input) => ({
-  declaration: describe(symbols.workspace.root, target), direction: Direction.incoming,
+  declaration: symbols.workspace.describe(target), direction: Direction.incoming,
   edges: await calls(symbols, target, true, input.depth)
 }))
 const callees = lookup(Cmd.callees, async (symbols, target, input) => ({
-  declaration: describe(symbols.workspace.root, target), direction: Direction.outgoing,
+  declaration: symbols.workspace.describe(target), direction: Direction.outgoing,
   edges: await calls(symbols, target, false, input.depth)
 }))
 
@@ -177,9 +177,11 @@ const check: Handler<typeof Cmd.check> = async (ctx, { files }) => {
       if (notice && files.some(file => language(server, file))) ctx.notes.add(notice)
     }
   }
-  const reports = await Promise.all(files.map(async file => {
+  const checks = files.flatMap(file => {
     const uri = pathToFileURL(file).href
-    return Promise.all(ctx.candidates(uri).map(async project => {
+    return ctx.candidates(uri).map(project => ({ file, uri, project }))
+  })
+  const reports = await Promise.all(checks.map(async ({ file, uri, project }) => {
     const report: FileReport = { path: location(ctx.root, { uri, position: { line: 0, character: 0 } }).path,
       language: language(project.server, file), server: project.server.id }
     try {
@@ -194,9 +196,8 @@ const check: Handler<typeof Cmd.check> = async (ctx, { files }) => {
       report.reason = errorText(e)
     }
     return report
-    }))
   }))
-  return { status: State.ok, data: { files: reports.flat() } }
+  return { status: State.ok, data: { files: reports } }
 }
 
 const start: Handler<typeof Cmd.start> = async ctx => {

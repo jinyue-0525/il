@@ -117,7 +117,7 @@ export class Symbols {
         return { ...pos, signature: basename(pos.uri), kind: 'symbol', servers: [s.id] }
       }
       const target = await this.at(s, pos, true)
-      if (target) return target
+      if (target) return s.adapter.declarations ? target : { ...target, position: pos.position }
       const range = 'targetUri' in item ? item.targetSelectionRange : item.range
       const source = await this.read(s, pos.uri)
       const name = decodeURIComponent(basename(pos.uri.split('?')[0]))
@@ -140,7 +140,10 @@ export class Symbols {
     const plan = s.adapter.symbolQuery?.(input, fuzzy, s)
     const matches: Target[] = []
     const accepts = (name: string) => fuzzy ? name.toLowerCase().includes(input.toLowerCase()) : name === input
-    if (!s.supports(Features.symbols)) {
+    const searchable = s.supports(Features.symbols)
+    const result = searchable ? await s.request<WorkspaceSymbol[] | null>(LSP.WorkspaceSymbolRequest.method,
+      { query: plan?.query ?? input }) : undefined
+    if (!searchable || !result?.length && s.project.server.documentFallback) {
       s.require(Features.outline)
       const index = documentIndexes.get(s) ?? new Map()
       documentIndexes.set(s, index)
@@ -153,7 +156,6 @@ export class Symbols {
       }
       return matches
     }
-    const result = await s.request<WorkspaceSymbol[] | null>(LSP.WorkspaceSymbolRequest.method, { query: plan?.query ?? input })
     for (const sym of result ?? []) {
       const { uri } = sym.location
       const local = uri.startsWith(Transport.file) && inProject(s.root, fileURLToPath(uri))

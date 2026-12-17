@@ -1,9 +1,9 @@
 import { Transport } from './protocol.js'
-import { extname, isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { inProject, pathKey, portablePath, windows } from '../../core/platform.js'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Position, Range } from 'vscode-languageserver-protocol/node'
-import type { Place, SymbolResult, SymbolType } from './contracts.js'
+import type { Place, SymbolType } from './contracts.js'
 
 export interface Point { uri: string, position: Position }
 
@@ -25,13 +25,14 @@ export const documentKey = (uri: string) =>
   windows && uri.startsWith(Transport.file) ? pathKey(fileURLToPath(uri)) : uri
 
 export function translateUri(uri: string, from: string, to: string) {
-  if (from === to || !uri.startsWith(Transport.file)) return uri
+  if (!uri.startsWith(Transport.file)) return uri
+  if (from === to) return new URL(uri).href
   const file = fileURLToPath(uri)
   return inProject(from, file) ? pathToFileURL(join(to, relative(from, file))).href : uri
 }
 
 export function translateLocations(value: unknown, from: string, to: string) {
-  if (from === to || !value || typeof value !== 'object') return
+  if (!value || typeof value !== 'object') return
   for (const [key, entry] of Object.entries(value)) {
     if ((key === 'uri' || key === 'targetUri') && typeof entry === 'string') {
       Reflect.set(value, key, translateUri(entry, from, to))
@@ -48,10 +49,6 @@ export function location(root: string, p: Point): Place {
     path: isAbsolute(file) && inProject(root, file) ? portablePath(relative(root, file)) : file,
     line: p.position.line + 1, column: p.position.character + 1
   }
-}
-export function describe(root: string, target: Target): SymbolResult {
-  const language = target.uri.startsWith(Transport.file) ? extname(fileURLToPath(target.uri)).slice(1) : undefined
-  return { language, kind: target.kind, signature: target.signature, location: location(root, target), servers: target.servers }
 }
 export const contains = (range: Range, p: Position) =>
   (p.line > range.start.line || p.line === range.start.line && p.character >= range.start.character) &&

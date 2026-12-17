@@ -10,6 +10,7 @@ const bash = 'bash-language-server'
 const jsonConfig = 'jsonc'
 const goModule = 'go.mod'
 const goWorkspace = 'go.work'
+const cache = '${cache}'
 const rustOptions = {
   cargo: { buildScripts: { enable: false } },
   procMacro: { enable: false },
@@ -24,7 +25,8 @@ const registry: Record<string, Omit<ServerConfig, 'id' | 'package'>> = {
       js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascriptreact', vue: 'vue'
     },
     markers: webMarkers,
-    command: [WebEngine.typescript, stdio]
+    command: [WebEngine.typescript, stdio],
+    diagnostics: 'push'
   },
   [WebEngine.vue]: {
     languages: { vue: 'vue' },
@@ -35,6 +37,7 @@ const registry: Record<string, Omit<ServerConfig, 'id' | 'package'>> = {
     languages: { py: 'python', pyi: 'python', pyw: 'python' },
     markers: ['pyrightconfig.json', 'pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile'],
     command: ['pyright-langserver', stdio],
+    readyDocument: 'diagnostic',
     settings: { python: { analysis: { autoSearchPaths: true, diagnosticMode: 'openFilesOnly' } } },
     diagnostics: 'push'
   },
@@ -49,23 +52,27 @@ const registry: Record<string, Omit<ServerConfig, 'id' | 'package'>> = {
     languages: { rs: 'rust' },
     markers: ['Cargo.toml', 'Cargo.lock', 'rust-project.json'],
     command: [rust],
+    env: { CARGO_RESOLVER_LOCKFILE_PATH: cache + '/Cargo.lock', CARGO_TARGET_DIR: cache + '/target' },
     readyProgress: 'rustAnalyzer/cachePriming',
     initializationOptions: rustOptions,
     settings: { [rust]: rustOptions }
   },
   clangd: {
+    documentFallback: true,
     languages: {
       c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', 'c++': 'cpp', cppm: 'cpp',
       hh: 'cpp', hpp: 'cpp', hxx: 'cpp', 'h++': 'cpp', ipp: 'cpp', inl: 'cpp'
     },
     markers: ['compile_commands.json', 'compile_flags.txt', '.clangd', 'CMakeLists.txt', 'meson.build', 'Makefile'],
     command: ['clangd', '--background-index', '--log=error'],
+    readyDocument: 'symbol',
     diagnostics: 'push'
   },
   'csharp-language-server': {
     languages: { cs: 'csharp' },
     markers: ['*.sln', '*.slnx', '*.csproj'],
-    command: ['csharp-ls']
+    command: ['csharp-ls'],
+    env: { ArtifactsPath: cache }
   },
   'html-lsp': {
     languages: { html: 'html', htm: 'html' },
@@ -95,17 +102,19 @@ const registry: Record<string, Omit<ServerConfig, 'id' | 'package'>> = {
     diagnostics: 'push'
   },
   lemminx: {
-    languages: { xml: 'xml', xsd: 'xml', xsl: 'xml', xslt: 'xml', xsdconfig: 'xml' },
+    languages: { xml: 'xml', xsd: 'xml', xsl: 'xml', xslt: 'xml' },
     markers: ['pom.xml', 'build.xml'],
     command: ['lemminx'],
     settings: { xml: { downloadExternalResources: { enabled: false }, validation: { resolveExternalEntities: false } } },
     diagnostics: 'push'
   },
   [bash]: {
+    documentFallback: true,
     languages: { bash: 'shellscript', sh: 'shellscript' },
     filenames: { '.bashrc': 'shellscript', '.bash_profile': 'shellscript', '.bash_aliases': 'shellscript' },
     markers: ['.shellcheckrc'],
     command: [bash, 'start'],
+    readyDocument: 'symbol',
     settings: { bashIde: { shellcheckPath: '' } },
     diagnostics: 'push'
   },
@@ -113,14 +122,17 @@ const registry: Record<string, Omit<ServerConfig, 'id' | 'package'>> = {
     languages: { sql: 'sql', mysql: 'sql' },
     markers: [],
     command: ['sqls'],
+    env: { XDG_CONFIG_HOME: cache },
     diagnostics: 'none'
   },
   [lua]: {
     languages: { lua: 'lua' },
     markers: ['.luarc.json', '.luarc.jsonc', '.luacheckrc', '.stylua.toml', 'stylua.toml', 'selene.toml'],
     command: [lua],
+    readyDocument: 'symbol',
     initializationOptions: { workspaceTrusted: false },
-    settings: { Lua: { workspace: { checkThirdParty: false } } }
+    settings: { Lua: { workspace: { checkThirdParty: false } } },
+    diagnostics: 'push'
   }
 }
 
