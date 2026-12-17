@@ -1,6 +1,6 @@
 {
   "name": "@jinyue-0525/il",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local multilingual code intelligence for Codex and Claude Code",
   "license": "Apache-2.0",
   "os": ["darwin", "win32"],
