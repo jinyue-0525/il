@@ -59,7 +59,11 @@ if [ "$channel" = main ] && [ -z "${IL_RELEASE_DIR:-}" ]; then
     echo "No current verified $platform artifact for build $run" >&2
     exit 1
   fi
-  download "https://nightly.link/$repo/actions/artifacts/$id.zip" native.zip
+  if command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1; then
+    gh api --hostname github.com "repos/$repo/actions/artifacts/$id/zip" > "$work/native.zip"
+  else
+    download "https://nightly.link/$repo/actions/artifacts/$id.zip" native.zip
+  fi
   (cd "$work" && printf '%s  native.zip\n' "${digest#sha256:}" | shasum -a 256 -c -)
   unzip -p "$work/native.zip" il > "$work/il"
 else

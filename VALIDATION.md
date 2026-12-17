@@ -54,9 +54,11 @@
 
 ## 安装和平台
 
-- [三平台构建](https://github.com/jinyue-0525/il/actions/runs/50008722786) 在 Apple Silicon、Intel 和 Windows x64 编译并执行原生版本命令，发布步骤均跳过。Apple Silicon 上使用隔离 HOME、含空格路径和不含 Node 或 Cargo 的 PATH 验证安装、双 Skill、更新和卸载。使用三个真实构建生成发行归档、公式和 npm 包，并核对摘要。未在 Intel Mac 或 ARM64 Windows 上做全语言语义验证。
+- [三平台构建](https://github.com/jinyue-0525/il/actions/runs/50013183287) 在 Apple Silicon、Intel 和 Windows x64 编译并执行原生版本命令，发布步骤均跳过。Apple Silicon 上使用隔离 HOME、含空格路径和不含 Node 或 Cargo 的 PATH 验证安装、双 Skill、更新和卸载。使用三个真实构建生成发行归档、公式和 npm 包，并核对摘要。未在 Intel Mac 或 ARM64 Windows 上做全语言语义验证。
 - macOS npm 使用临时前缀安装旧版 0.1.1，再切到本地原生 tgz。可执行文件与构建件一致，`doctor` 报告 npm 通道，两处 Skill 内容一致。更新和卸载的 stdout 都是一个 JSON。
-- [Windows x64 运行](https://github.com/jinyue-0525/il/actions/runs/50009804370) 中，Java 与 Kotlin 的 8 条命令、一键安装、升级和卸载通过。多语言作业验证 Vue 组件跳转、组件引用、Python、Go、Rust 符号和其余受管服务安装。该轮另有 npm 卸载重装问题。修复 Skill 目录联接和运行中文件锁后，[独立 Windows 安装作业](https://github.com/jinyue-0525/il/actions/runs/50012329439/job/154166931770) 在不含 Node、Cargo 和 JDK 的 PATH 上完成直装、检查和卸载，再在含空格路径中安装原生 npm 包、检查并卸载，退出码均为 0。未把 macOS 的完整矩阵推算为 Windows 全量实测。
+- [Windows x64 运行](https://github.com/jinyue-0525/il/actions/runs/50012329439) 中，Java 与 Kotlin 的 8 条命令、一键安装、升级和卸载通过。多语言作业验证 Vue 组件跳转、组件引用、Python、Go、Rust 符号和其余受管服务安装。早期作业暴露了 npm 卸载重装问题。修复 Skill 目录联接和运行中文件锁后，[独立 Windows 安装作业](https://github.com/jinyue-0525/il/actions/runs/50012329439/job/154166931770) 在不含 Node、Cargo 和 JDK 的 PATH 上完成直装、检查和卸载，再在含空格路径中安装原生 npm 包、检查并卸载，退出码均为 0。未把 macOS 的完整矩阵推算为 Windows 全量实测。
+
+公开预览包的匿名下载曾经成功，后续 nightly.link 返回 HTTP 500。因此预览脚本优先使用已有的 GitHub CLI 登录态，另保留匿名和本地归档通道。使用 GitHub 官方接口获取 darwin-arm64 归档后，实测 SHA-256 与官方摘要一致，在中文、空格用户目录安装成功。移除 PATH 中的开发工具后，`doctor` 和两份 Skill 检查通过，`servers` 初始为空。正式版下载地址保留，本次未发布。
 
 ## 设计取材
 

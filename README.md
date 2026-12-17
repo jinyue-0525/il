@@ -6,7 +6,7 @@
 
 ## 安装与第一次查询
 
-当前 Rust 版为 `0.2.0-dev.0`。**本轮未发布正式 Release、npm 或 Homebrew 版本**。请使用下方 `main` 验证构建。脚本从 GitHub API 取得对应平台最近一次成功的手动构建及摘要，经 nightly.link 下载公开 Actions 归档，核对 SHA-256 后安装。构建件会过期，获取失败时脚本会报错。可用 `IL_RELEASE_DIR` 指定本机已下载的原生发行包目录。
+当前 Rust 版为 `0.2.0-dev.0`。**本轮未发布正式 Release、npm 或 Homebrew 版本**。请使用下方 `main` 验证构建。脚本从 GitHub API 取得对应平台最近一次成功的手动构建及摘要，已登录 GitHub CLI 时直接下载 Actions 归档，其余情况通过 [nightly.link](https://nightly.link/) 匿名下载，核对 SHA-256 后安装。构建件会过期，匿名网关也可能暂时不可用（本轮遇到 HTTP 500）。这时可使用已有的 GitHub CLI 登录态或本地归档。正式版直装不经过该网关。可用 `IL_RELEASE_DIR` 指定本机已下载的原生发行包目录。
 
 ### macOS · Apple Silicon / Intel
 

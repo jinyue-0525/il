@@ -167,7 +167,7 @@ fn setup(exe: &Path, method: &str) -> Result<()> {
     }
     if method == RELEASE {
         ensure!(
-            exe.parent() == Some(store.join(CLI).as_path())
+            exe.parent() == Some(dunce::canonicalize(store.join(CLI))?.as_path())
                 && store.join(CLI).join(".il-release").is_file(),
             "{}",
             msg::UNKNOWN_SOURCE

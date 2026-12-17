@@ -47,7 +47,28 @@
             $archive = 'native.zip'
             $bundle = Join-Path $work $archive
             $digest = $asset.digest.Split(':')[1]
-            Invoke-WebRequest -UseBasicParsing -Uri "https://nightly.link/$repo/actions/artifacts/$($asset.id).zip" -OutFile $bundle
+            $github = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue
+            if ($github) { & $github.Source auth status --hostname github.com *> $null }
+            if ($github -and $LASTEXITCODE -eq 0) {
+                # Windows PowerShell 5.1 converts native stdout to text. Copy the ZIP bytes directly.
+                $process = New-Object Diagnostics.Process
+                $process.StartInfo.FileName = $github.Source
+                $process.StartInfo.Arguments = "api --hostname github.com repos/$repo/actions/artifacts/$($asset.id)/zip"
+                $process.StartInfo.UseShellExecute = $false
+                $process.StartInfo.RedirectStandardOutput = $true
+                $stream = [IO.File]::Create($bundle)
+                try {
+                    $process.Start() | Out-Null
+                    $process.StandardOutput.BaseStream.CopyTo($stream)
+                    $process.WaitForExit()
+                    if ($process.ExitCode) { throw "GitHub artifact download failed for build $run" }
+                } finally {
+                    $stream.Dispose()
+                    $process.Dispose()
+                }
+            } else {
+                Invoke-WebRequest -UseBasicParsing -Uri "https://nightly.link/$repo/actions/artifacts/$($asset.id).zip" -OutFile $bundle
+            }
         } else {
             try {
                 Get-IlReleaseAsset $marker
