@@ -42,7 +42,8 @@ Windows ARM64 目前按系统的 x64 仿真能力运行。部分上游（如 rus
 | 方式 | 上游 | 使用范围 |
 | --- | --- | --- |
 | 直接依赖 | [lsp-types](https://github.com/gluon-lang/lsp-types) · MIT，[lsp-server](https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server) · MIT / Apache-2.0 | Rust 协议类型、方法常量和 JSON-RPC 消息模型 |
-| 直接依赖 | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) 及 Java、Kotlin SG、HTML、TypeScript、CSS 语法库 | 解析本地声明、字段、源码范围和语义调用点的位置。引用和调用边只使用服务器的结果 |
+| 直接依赖 | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) 及 Java、Kotlin SG、HTML、CSS 语法库 | 解析本地声明、字段、源码范围和语义调用点的位置。引用和调用边只使用服务器的结果 |
+| 直接依赖 | [Oxc](https://github.com/oxc-project/oxc) 与 [Oxc Resolver](https://github.com/oxc-project/oxc-resolver) · MIT | 解析 TypeScript、JavaScript 和 Vue 脚本的声明，按 tsconfig 与包清单绑定模块的导入导出 |
 | 迁移参考 | [vscode-languageserver-node](https://github.com/microsoft/vscode-languageserver-node) · MIT | 旧客户端的协议协商和消息行为 |
 | 协议依据 | [Microsoft LSP](https://github.com/microsoft/language-server-protocol) · 规范 CC BY 4.0，代码 MIT | 能力协商、文档同步、调用层级与诊断 |
 | 安装元数据 | [Mason Registry](https://github.com/mason-org/mason-registry/tree/b341fd449fd06c717738d59298efc33f798ecff3/packages) · Apache-2.0 | 筛选 `package.yaml` 中的包标识、来源、版本、依赖、平台资产和命令，另行核对发行包与校验值 |

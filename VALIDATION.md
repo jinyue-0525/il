@@ -52,6 +52,23 @@
 - Android Kotlin 工程复用 Gradle 模型。kotlin-analyzer 1.3.0 就绪 332 ms，首次 `refs` 799 ms，热 `symbol` 6.94/7.69 ms，热 `refs` 86.14/102.73 ms。Daemon 约 18.3 MiB，服务约 79.1 MiB。`symbol settle` 只命中两个声明，`Motion#settle` 7 处引用，`PageTurner#settle` 可展开两层。`AppNav.kt:81:9` 定位到局部函数，源码可读。该目标的调用层级返回 unsupported 并带完整标签。
 - 业务项目按引擎执行 `check --changed` 时匹配数为 0，错误与警告均为 null。真实变更诊断另在 Windows 的 Gson 和 Spring Petclinic Kotlin 临时检出目录验证。JDT 在导入时刷新了已有的 Eclipse 项目元数据，业务源码未编辑。没有运行业务测试。Java/Kotlin 混合跨语言查询及可选的 JetBrains 引擎本轮未验证。
 
+### 声明变化的连带检查
+
+1,274 个 Java 文件的 Maven 业务项目，在独立克隆中修改并还原，JDT LS 已完成导入。
+
+| 修改 | 受影响文件 | 耗时 |
+| --- | ---: | ---: |
+| 只改方法体 | 0 | 0.7 s |
+| 接口方法加参数 | 4 | 首次 7.6 s，再次 1.9 s |
+| VO 字段改名，使用者调用 Lombok 访问器 | 4 | 2.3 s |
+| 接口新增抽象方法 | 1 | 0.7 s |
+| 公共返回类的静态方法改名 | 105 | 首次 9.4 s，再次 6.6 s |
+
+- 整个项目按名称冷查符号约 230 ms，不启动 JDT。
+- JDT LS 1.64.0 处理带范围的整篇替换时，可能留下旧文本的尾部并报告不存在的语法错误，预热后修改文件可复现。改为不带范围的全文变更后，同一流程连续 5 轮正确。
+- 变更通知之后立即查引用，JDT 会按旧声明返回空结果。校验变更文档后再查，编辑与查询交替 15 次均正确。
+- kotlin-analyzer 1.3.0 能报告参数、返回类型不符和未实现的抽象成员，不报告找不到的函数、类型、成员和导入。
+
 ## 安装和平台
 
 - [三平台构建](https://github.com/jinyue-0525/il/actions/runs/50013183287) 在 Apple Silicon、Intel 和 Windows x64 编译并执行原生版本命令，发布步骤均跳过。Apple Silicon 上使用隔离 HOME、含空格路径和不含 Node 或 Cargo 的 PATH 验证安装、双 Skill、更新和卸载。使用三个真实构建生成发行归档、公式和 npm 包，并核对摘要。未在 Intel Mac 或 ARM64 Windows 上做全语言语义验证。

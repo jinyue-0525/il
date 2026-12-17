@@ -51,7 +51,7 @@ il callers changeViewSize --depth 2 --json
 | `il languages` | 查看当前目录匹配的项目根、语言及文件计数，无需启动语言服务器 |
 | `il servers` | 列出已安装服务、版本和活跃 PID |
 | `il doctor` | 检查安装通道、Git、Skill 和项目需要的引擎。首次使用时可自动安装的引擎单独标记 |
-| `il start [--server ID]` | 显式预热项目服务。日常直接查询即可 |
+| `il start [--server ID]` | 显式预热主要语言的服务。日常直接查询即可 |
 | `il status [--all] [--verbose]` | 查看工作树、配置、Daemon、语言服务和索引信息。`--json` 含版本、活动数、最近访问时间、RSS 等 |
 | `il stop [--server ID]` | 关闭当前工作树的指定服务或全部服务，保留磁盘索引 |
 | `il stop --all` | 关闭当前用户的所有可协商 il 工作空间，会影响其他 Agent |
@@ -103,7 +103,7 @@ il callers changeViewSize --depth 2 --json
 }
 ```
 
-- `filenames` 映射特殊文件名，`workspaceMarkers` 指定优先于当前模块的工作区标识，`env`、`settings` 和 `initializationOptions` 分别传启动环境、服务设置和初始化参数。`readyProgress` 指定等待完成的进度令牌，`readyDocument` 可用 `symbol` 或 `diagnostic`。`excludeMethods` 按实际 LSP 方法名禁用功能。
+- `filenames` 映射特殊文件名，`workspaceMarkers` 指定优先于当前模块的工作区标识，`auxiliary` 表示辅助语言，整个工作树共用一个服务且不随 `start` 预热，`env`、`settings` 和 `initializationOptions` 分别传启动环境、服务设置和初始化参数。`readyProgress` 指定等待完成的进度令牌，`readyDocument` 可用 `symbol` 或 `diagnostic`。`excludeMethods` 按实际 LSP 方法名禁用功能。
 - 使用 `--server ID` 切换或限定服务。多项目按位置选择所属项目。按名称查询时，优先当前有根标记的项目和主要代码语言。需要查嵌套子项目时在对应目录执行。配置文件、标记语言等可直接给位置或指定服务。存在 `package.json` 不足以判定仓库使用 JavaScript。
 - 新的托管服务需要在 [语言配置](crates/il/languages.json) 和 [受信安装目录](crates/il-installer/src/catalog.json) 中建立映射。注册表只接受已审核的来源与依赖结构。普通标准服务无需改 CLI、Daemon 或渲染器。特殊协议集中在 [LSP 适配](crates/il-lsp/src) 和 [启动配置](crates/il/src/code/provider.rs)。
 - 默认 Java 使用 JDT LS、Lombok 和可用的 JDK 25+，Kotlin 使用 kotlin-analyzer。`IL_JDT_JAVA_HOME` 指定 JDT 运行时，`IL_JAVA_HOME` 指定项目 JDK，`IL_MAVEN_OFFLINE=1` 用本机 Maven 缓存。构建模型还受服务启动时的 `JAVA_HOME`、`GRADLE_USER_HOME` 和 `ANDROID_USER_HOME` 影响。
@@ -134,6 +134,8 @@ il callers changeViewSize --depth 2 --json
 | Bash | ✓ | △ | — | ✓ | ✓ | △ | — | — |
 | SQL | — | — | — | △ | — | — | — | — |
 | Lua | ✓ | ✓ | △ | ✓ | ✓ | ✓ | — | — |
+
+`check --changed` 会对比声明，把受影响的未改动 Java、Kotlin、Vue、TS 和 JS 文件一并诊断，[规则见 SPEC](SPEC.md#变更检查)。kotlin-analyzer 不报告无法解析的名称，Kotlin 请以构建结果为准。
 
 见 [服务清单和许可证](LANGUAGE-SERVERS.md)、[Vue、TS、JS、Python 样本](WEB.md) 和 [其余引擎的逐项输出、耗时、RSS](RUST-SERVERS.md)。本轮**未验证 Java/Kotlin 混合项目的跨语言查询**。不得据此排除另一种语言中的引用、调用者或实现。
 
