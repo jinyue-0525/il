@@ -293,8 +293,11 @@ impl View<'_> {
                             daemon["protocolVersion"]
                         ));
                         lines.push(format!(
-                            "uptimeMs {}{GAP}activeRequests {}{GAP}lastUse {}",
-                            data["uptimeMs"], data["activeRequests"], data["lastUse"]
+                            "uptimeMs {}{GAP}activeRequests {}{GAP}lastUse {}{GAP}rssBytes {}",
+                            data["uptimeMs"],
+                            data["activeRequests"],
+                            data["lastUse"],
+                            daemon["rssBytes"]
                         ));
                     }
                 }
@@ -341,10 +344,11 @@ impl View<'_> {
                     ));
                     if verbose {
                         lines.push(format!(
-                            "{GAP}version {}{GAP}activeRequests {}{GAP}lastUse {}{GAP}index {}",
+                            "{GAP}version {}{GAP}activeRequests {}{GAP}lastUse {}{GAP}rssBytes {}{GAP}index {}",
                             text(&service["version"]),
                             service["activeRequests"],
                             service["lastUse"],
+                            service["rssBytes"],
                             text(&service["index"])
                         ));
                     }
