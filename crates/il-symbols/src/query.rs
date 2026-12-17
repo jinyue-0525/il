@@ -2,6 +2,8 @@ use super::{Declaration, Kind};
 
 pub(super) const MEMBER: char = '#';
 pub(super) const QUALIFIER: char = '.';
+// Lombok generates these accessors without source declarations.
+const ACCESSORS: [&str; 3] = ["get", "is", "set"];
 
 #[derive(Clone, Copy)]
 enum Search {
@@ -15,6 +17,7 @@ pub struct JvmQuery<'a> {
     path: &'a str,
     keyword: &'a str,
     search: Search,
+    accessor: Option<(&'a str, String)>,
 }
 
 impl<'a> JvmQuery<'a> {
@@ -27,12 +30,28 @@ impl<'a> JvmQuery<'a> {
             }
             None => (name, Search::Exact),
         };
+        let accessor = name
+            .split_once(MEMBER)
+            .and_then(|(owner, member)| Some((member, property(owner, member)?)));
         Self {
             input,
             path,
             keyword: short_name(path),
             search,
+            accessor,
         }
+    }
+
+    pub fn accessor(&self) -> Option<&'a str> {
+        self.accessor.as_ref().map(|(member, _)| *member)
+    }
+
+    pub fn matches_accessor(&self, declaration: &Declaration) -> bool {
+        declaration.kind == Kind::Field.label()
+            && self
+                .accessor
+                .as_ref()
+                .is_some_and(|(_, field)| match_name(&declaration.signature, field))
     }
 
     pub fn query(&self) -> &'a str {
@@ -99,6 +118,19 @@ pub fn match_name(signature: &str, query: &str) -> bool {
                     && short_name(a) == short_name(b))
         })
     }) && tokens.next().is_none()
+}
+
+fn property(owner: &str, member: &str) -> Option<String> {
+    let rest = ACCESSORS
+        .iter()
+        .find_map(|prefix| member.strip_prefix(prefix))?;
+    let mut chars = rest.chars();
+    let first = chars.next().filter(char::is_ascii_uppercase)?;
+    Some(format!(
+        "{owner}{MEMBER}{}{}",
+        first.to_ascii_lowercase(),
+        chars.as_str()
+    ))
 }
 
 fn short_name(name: &str) -> &str {

@@ -25,6 +25,20 @@ impl Declaration {
             && position.character
                 < self.position.character + self.name.encode_utf16().count() as u32
     }
+
+    pub fn is_type(&self) -> bool {
+        TYPES.iter().any(|kind| kind.label() == self.kind)
+    }
+
+    pub fn owner(&self) -> &str {
+        self.signature
+            .split_once(query::MEMBER)
+            .map_or(&self.signature, |(owner, _)| owner)
+    }
+
+    pub fn member(&self, name: &str) -> String {
+        format!("{}{}{name}", self.owner(), query::MEMBER)
+    }
 }
 
 pub fn declarations(language: &str, text: &str) -> Result<Vec<Declaration>> {
@@ -66,6 +80,15 @@ enum Kind {
     Variable,
     Symbol,
 }
+
+const TYPES: [Kind; 6] = [
+    Kind::Class,
+    Kind::Interface,
+    Kind::Enum,
+    Kind::Object,
+    Kind::Record,
+    Kind::Annotation,
+];
 
 impl Kind {
     fn label(self) -> &'static str {

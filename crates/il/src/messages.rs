@@ -78,6 +78,9 @@ pub fn summary(checked: usize, errors: usize, warnings: usize) -> String {
 pub fn total(summary: &str) -> String {
     format!("合计 · 已检查 {summary}")
 }
+pub fn dependents(n: usize) -> String {
+    format!("签名变化影响 {n} 个未改动文件，已一并检查")
+}
 pub fn unfinished(n: usize) -> String {
     format!("未完成 {n} 个文件")
 }

@@ -52,6 +52,7 @@ const DECOMPILED: [&str; 3] = [
 const SYMBOL: &str = "symbol";
 const POSITION: &str = "position";
 const FIELD: &str = "field";
+const METHOD: &str = "method";
 
 #[derive(Clone, Debug, PartialEq, Eq, Ord, PartialOrd)]
 pub struct Point {
@@ -119,6 +120,7 @@ pub struct Hit {
     pub range: Option<Range>,
     pub servers: Vec<String>,
     pub language: String,
+    pub accessor: Option<String>,
 }
 impl Hit {
     pub fn new(p: &Project, point: Point) -> Self {
@@ -130,6 +132,7 @@ impl Hit {
             kind: POSITION.into(),
             range: None,
             servers: vec![p.server.id.clone()],
+            accessor: None,
         }
     }
     fn named(p: &Project, uri: &str, d: &Declaration) -> Self {
@@ -143,6 +146,13 @@ impl Hit {
         item.signature = d.signature.clone();
         item.kind = d.kind.clone();
         item.range = Some(d.range);
+        item
+    }
+    fn accessor(p: &Project, uri: &str, field: &Declaration, name: &str) -> Self {
+        let mut item = Self::named(p, uri, field);
+        item.signature = format!("{}()", field.member(name));
+        item.kind = METHOD.into();
+        item.accessor = Some(name.into());
         item
     }
     pub fn describe(&self, root: &Path) -> Value {
@@ -436,6 +446,7 @@ pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Ve
         }
     };
     let mut hits = vec![];
+    let mut accessors = vec![];
     if !supported || symbols.is_empty() && service.project.server.document_fallback {
         s.require(Feature::Outline)?;
         let project = service.project.clone();
@@ -469,6 +480,11 @@ pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Ve
                 continue;
             }
             for d in outline(service, uri).await?.iter() {
+                if let Some(accessor) = query.accessor()
+                    && query.matches_accessor(d)
+                {
+                    accessors.push(Hit::accessor(&service.project, uri, d, accessor));
+                }
                 if !query.matches(d, name) {
                     continue;
                 }
@@ -505,6 +521,9 @@ pub async fn named(service: &mut Service, input: &str, fuzzy: bool) -> Result<Ve
                 bail!(Unsupported(msg::NO_RANGE.into()))
             }
         }
+    }
+    if hits.is_empty() {
+        hits = accessors;
     }
     if service.id() == JAVA
         && let Some(query) = &plan

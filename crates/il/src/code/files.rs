@@ -89,6 +89,18 @@ pub fn changed(root: &Path) -> Result<BTreeSet<PathBuf>> {
     )?);
     Ok(files.into_iter().filter(|p| p.is_file()).collect())
 }
+// Untracked files have no committed version.
+pub fn original(root: &Path, path: &Path) -> Result<Option<String>> {
+    let relative = portable(path.strip_prefix(root)?);
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["show", &format!("HEAD:./{relative}")])
+        .output()?;
+    Ok(output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
+}
 fn inventory(root: &Path) -> Result<BTreeSet<PathBuf>> {
     if root.join(GIT).exists() {
         return Ok(git(

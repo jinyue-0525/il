@@ -1,6 +1,7 @@
 use super::{
     Task,
     config::{JAVA_LANG, TS, VUE, VUE_LANG},
+    files,
     pool::Service,
     symbols::{self, Hit, Point, contains, extract, merge, read, resolve},
 };
@@ -13,6 +14,7 @@ use anyhow::{Context, Result, bail};
 use futures::future::{BoxFuture, join_all};
 use il_installer::{JAVA, KOTLIN};
 use il_lsp::{Feature, Unsupported};
+use il_symbols::{Declaration, declarations};
 use lsp_types::{
     Position, Range,
     request::{CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, Request},
@@ -74,9 +76,21 @@ async fn references(
         if !sources.contains_key(&site.uri) {
             sources.insert(site.uri.clone(), read(service, &site.uri).await?.0);
         }
-        let text = sources
-            .get(&site.uri)
-            .and_then(|s| s.lines().nth(site.position.line as usize))
+        let source = &sources[&site.uri];
+        // JDT reports generated accessor sites with the field's range length.
+        if let Some(name) = &target.accessor {
+            let end = Position::new(site.position.line, u32::MAX);
+            let rest = extract(source, Range::new(site.position, end));
+            if !rest
+                .strip_prefix(name.as_str())
+                .is_some_and(|tail| !tail.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+            {
+                continue;
+            }
+        }
+        let text = source
+            .lines()
+            .nth(site.position.line as usize)
             .map(|s| s.trim().to_owned());
         hits.push((site, text));
     }
@@ -192,21 +206,46 @@ impl Task<'_> {
             }
             let results = join_all(self.items.iter().map(|p| async move {
                 let mut session = self.get(p).await;
+                let changed = changes
+                    .iter()
+                    .filter(|f| p.files.contains(*f))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let mut targets = changed
+                    .iter()
+                    .map(|f| (f.clone(), false))
+                    .collect::<Vec<_>>();
+                let mut failure = None;
+                if let Ok(service) = &mut session
+                    && p.server.jvm()
+                {
+                    match affected(service, &self.root, &changed).await {
+                        Ok(paths) => targets.extend(paths.into_iter().map(|f| (f, true))),
+                        Err(e) => failure = Some(e),
+                    }
+                }
                 let mut files = vec![];
-                for path in changes.iter().filter(|f| p.files.contains(*f)) {
+                for (path, dependent) in targets {
                     let outcome = match &mut session {
-                        Ok(service) => diagnose(service, path, &self.root).await,
+                        Ok(service) => diagnose(service, &path, &self.root).await,
                         Err(e) => Err(anyhow::anyhow!("{e:#}")),
                     };
-                    files.push((path, outcome));
+                    files.push((path, dependent, outcome));
                 }
-                (p, files)
+                (p, files, failure)
             }))
             .await;
             let mut files = vec![];
-            for (p, rows) in results {
-                for (path, result) in rows {
-                    let mut row = json!({"path":portable(path.strip_prefix(&self.root).unwrap_or(path)),"language":p.server.lang(path),"server":p.server.id});
+            let mut dependents = 0;
+            for (p, rows, failure) in results {
+                if let Some(e) = failure {
+                    report.problem(&p.server.id, e)
+                }
+                for (path, dependent, result) in rows {
+                    let mut row = json!({"path":portable(path.strip_prefix(&self.root).unwrap_or(&path)),"language":p.server.lang(&path),"server":p.server.id,"dependent":dependent});
+                    if dependent {
+                        dependents += 1
+                    }
                     match result {
                         Ok(issues) => row["issues"] = json!(issues),
                         Err(e) => {
@@ -216,6 +255,9 @@ impl Task<'_> {
                     }
                     files.push(row)
                 }
+            }
+            if dependents > 0 {
+                report.notes.push(msg::dependents(dependents))
             }
             report.data = json!({"files":files});
             return Ok(());
@@ -495,6 +537,60 @@ impl Task<'_> {
             Ok(Some(edges))
         })
     }
+}
+
+// Body-only edits keep every declaration line, so dependents need no recheck.
+async fn affected(
+    service: &mut Service,
+    root: &std::path::Path,
+    changed: &[PathBuf],
+) -> Result<BTreeSet<PathBuf>> {
+    let mut found = BTreeSet::new();
+    for path in changed {
+        let language = service.project.server.lang(path).context(msg::NO_ENGINE)?;
+        let text = fs::read_to_string(path)?;
+        let previous = files::original(root, path)?.unwrap_or_default();
+        let current = declarations(language, &text)?;
+        let headers = |items: &[Declaration], source: &str| {
+            items
+                .iter()
+                .map(|d| {
+                    let line = source.lines().nth(d.position.line as usize);
+                    (d.owner().to_owned(), line.map(str::trim).map(str::to_owned))
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let before = headers(&declarations(language, &previous)?, &previous);
+        let after = headers(&current, &text);
+        let owners = before
+            .symmetric_difference(&after)
+            .map(|(owner, _)| owner.as_str())
+            .collect::<BTreeSet<_>>();
+        let uri = uri(path)?;
+        for d in current
+            .iter()
+            .filter(|d| d.is_type() && owners.contains(d.signature.as_str()))
+        {
+            let s = service.session()?;
+            s.open(&uri).await?;
+            let mut params = Point {
+                uri: uri.clone(),
+                position: d.position,
+            }
+            .params();
+            params["context"] = json!({"includeDeclaration":false});
+            let refs = s.request(Feature::Refs.method(), params).await?;
+            for item in values(&refs) {
+                if let Some(site) = file(&Point::from_item(item)?.uri)
+                    && service.project.files.contains(&site)
+                    && !changed.contains(&site)
+                {
+                    found.insert(site);
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 async fn diagnose(
