@@ -30,6 +30,7 @@ use tokio::net::windows::named_pipe::{
 use tokio::net::{UnixListener as Listener, UnixStream as Client};
 
 const LIVE: &str = "live";
+const SOCKET: &str = "ipc";
 const LEGACY: &str = "sock";
 const IDLE_TICK: Duration = Duration::from_secs(1);
 const COMMANDS: [Command; 12] = [
@@ -70,7 +71,7 @@ impl Entry {
         let socket = if cfg!(windows) {
             PathBuf::from(format!(r"\\.\pipe\{name}"))
         } else {
-            w.dir.join(format!("{pid}-{started}.ipc"))
+            w.dir.join(format!("{pid}-{started}.{SOCKET}"))
         };
         Ok(Self {
             root: w.root.clone(),
@@ -88,6 +89,19 @@ impl Entry {
     }
     fn live(&self) -> Result<PathBuf> {
         Ok(cache()?.join(format!("{}-{}.{}", self.pid, self.started, LIVE)))
+    }
+    fn retire(&self) -> Result<()> {
+        let live = self.live()?;
+        // Only remove files derived from this generation. A concurrent handover owns a different address.
+        let files = [live.clone(), live.with_extension(SOCKET)];
+        for path in files {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
     }
     fn usable(&self, command: Command) -> bool {
         self.protocol_version == PROTOCOL
@@ -254,7 +268,7 @@ async fn handover(w: &Workspace, command: Command) -> Result<Entry> {
                     entry.build_id
                 );
             }
-            Err(e) if stale(&e) => {}
+            Err(e) if stale(&e) => entry.retire()?,
             Err(e) => return Err(e.into()),
         }
     }
@@ -328,9 +342,7 @@ pub async fn all(stop: bool, selection: Option<&Query>) -> Result<Vec<Report>> {
         match exchange(&entry, &entry.root, action).await? {
             Some(Reply::Data(data)) => Ok(data),
             None => {
-                if path.exists() {
-                    fs::remove_file(path)?
-                }
+                entry.retire()?;
                 Ok(vec![])
             }
             _ => bail!(msg::INCOMPATIBLE),
@@ -588,8 +600,6 @@ pub async fn serve() -> Result<u8> {
     if Entry::read(&w.entry())?.is_some_and(|e| e.socket == rt.entry.socket) {
         fs::remove_file(w.entry())?
     }
-    fs::remove_file(rt.entry.live()?)?;
-    #[cfg(unix)]
-    fs::remove_file(&rt.entry.socket)?;
+    rt.entry.retire()?;
     Ok(0)
 }
