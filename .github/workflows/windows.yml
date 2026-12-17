@@ -3,20 +3,58 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  IL_RELEASE_DIR: ${{ github.workspace }}\release
 jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the native release and local npm package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --release -p il
+          $out = New-Item -ItemType Directory -Path $env:IL_RELEASE_DIR
+          $archive = 'il-win32-x64.tar.gz'
+          $bundle = Join-Path $out $archive
+          $version = & .\target\release\il.exe --version
+          Set-Content "$out\il-native-version.txt" $version -Encoding ascii
+          tar.exe -czf $bundle -C target\release il.exe
+          $hash = (Get-FileHash $bundle -Algorithm SHA256).Hash
+          Set-Content "$bundle.sha256" "$hash  $archive" -Encoding ascii
+          Copy-Item install.ps1 $out
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          Copy-Item target\release\il.exe bin\
+          $package = npm.cmd pack --ignore-scripts --silent
+          Move-Item $package "$out\il.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-native
+          path: ${{ github.workspace }}\release
+          if-no-files-found: error
   windows:
+    needs: build
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Install from main in Windows PowerShell
+      - &native
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-native
+          path: ${{ github.workspace }}\release
+      - name: Install in Windows PowerShell
         id: install
         shell: powershell
         run: |
-          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
-          "$env:LOCALAPPDATA\il\bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:IL_RELEASE_DIR\install.ps1"
+          "$env:LOCALAPPDATA\il\cli" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           Get-Item "$env:USERPROFILE\.codex\skills\il\SKILL.md", "$env:USERPROFILE\.claude\skills\il\SKILL.md"
           il --version
           il doctor --json
@@ -76,45 +114,42 @@ jobs:
           il doctor
           il uninstall --json
   bootstrap:
+    needs: build
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Install without Node or a JDK on PATH
+      - *native
+      - name: Install without Node, Cargo or a JDK on PATH
         shell: powershell
         run: |
           $git = Split-Path (Get-Command git.exe).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0;$git"
           $env:JAVA_HOME = $null
           $env:JAVA_HOME_25_X64 = $null
-          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
+          & "$env:IL_RELEASE_DIR\install.ps1"
           il doctor --json
           il uninstall
-      - name: Check out il for npm installation
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Install a local package without publishing
+      - name: Install a local npm package without publishing
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          npm.cmd ci --ignore-scripts
-          npm.cmd run build
-          $package = npm.cmd pack --silent
           $prefix = Join-Path $env:RUNNER_TEMP 'il global'
-          npm.cmd install --global --prefix $prefix "./$package"
+          npm.cmd install --global --foreground-scripts --prefix $prefix "$env:IL_RELEASE_DIR\il.tgz"
           & "$prefix\il.cmd" doctor --json
           & "$prefix\il.cmd" uninstall --json
   multilingual:
+    needs: build
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Install from main
+      - *native
+      - name: Install from the local release
         run: |
-          irm https://raw.githubusercontent.com/jinyue-0525/il/main/install.ps1 | iex
-          "$env:LOCALAPPDATA\il\bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:IL_RELEASE_DIR\install.ps1"
+          "$env:LOCALAPPDATA\il\cli" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           il servers --json
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
