@@ -138,7 +138,30 @@ async fn connect(path: &Path) -> io::Result<Client> {
 }
 #[cfg(windows)]
 async fn connect(path: &Path) -> io::Result<Client> {
-    ClientOptions::new().open(path)
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{Foundation::ERROR_PIPE_BUSY, System::Pipes::WaitNamedPipeW};
+    const WAIT_MS: u32 = 5000;
+    loop {
+        match ClientOptions::new().open(path) {
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                let name = path
+                    .as_os_str()
+                    .encode_wide()
+                    .chain([0])
+                    .collect::<Vec<_>>();
+                tokio::task::spawn_blocking(move || {
+                    // WaitNamedPipeW borrows this NUL-terminated buffer only for the call.
+                    if unsafe { WaitNamedPipeW(name.as_ptr(), WAIT_MS) } == 0 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(())
+                    }
+                })
+                .await??;
+            }
+            result => return result,
+        }
+    }
 }
 
 fn stale(e: &io::Error) -> bool {
@@ -352,16 +375,69 @@ async fn legacy(path: &Path) -> Result<Vec<Report>> {
         PathBuf::from(value["root"].as_str().context(msg::WRONG_WORKSPACE)?),
     );
     report.data = value["data"].clone();
-    report.data["legacy"] = json!(path.file_stem());
+    report.data["legacy"] = json!(path.file_stem().and_then(|v| v.to_str()));
     report.notes.push(msg::LEGACY.into());
     Ok(vec![report])
 }
 
 pub async fn query(w: &Workspace, cwd: &Path, req: &Query) -> Result<Vec<Report>> {
-    if req.all && matches!(req.command, Command::Status | Command::Stop) {
-        return all(req.command == Command::Stop).await;
+    let mut reports = if req.all && matches!(req.command, Command::Status | Command::Stop) {
+        all(req.command == Command::Stop).await?
+    } else {
+        one(w, cwd, req).await?
+    };
+    if req.command == Command::Status {
+        if let Some(id) = &req.server {
+            for report in &mut reports {
+                if let Some(items) = report.data["services"].as_array_mut() {
+                    items.retain(|s| s["id"] == *id)
+                }
+            }
+        }
+        if req.json || req.verbose {
+            memory(&mut reports)?;
+        }
     }
-    one(w, cwd, req).await
+    Ok(reports)
+}
+
+fn memory(reports: &mut [Report]) -> Result<()> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut entries = vec![];
+    for report in reports {
+        let Some(data) = report.data.as_object_mut() else {
+            continue;
+        };
+        for (key, value) in data.iter_mut() {
+            match key.as_str() {
+                "daemon" => entries.push(value),
+                "services" => {
+                    if let Some(servers) = value.as_array_mut() {
+                        entries.extend(servers)
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let pids = entries
+        .iter()
+        .filter_map(|e| e["pid"].as_u64().map(|p| Pid::from_u32(p as u32)))
+        .collect::<Vec<_>>();
+    let mut system = System::new()?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&pids),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    for info in entries {
+        if let Some(pid) = info["pid"].as_u64()
+            && let Some(process) = system.process(Pid::from_u32(pid as u32))
+        {
+            info["rssBytes"] = json!(process.memory());
+        }
+    }
+    Ok(())
 }
 
 struct Runtime {

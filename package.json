@@ -9,7 +9,7 @@
     "il": "bin/il.exe"
   },
   "scripts": {
-    "postinstall": "\"./scripts/npm-install.cmd\""
+    "postinstall": "cd . && \"./scripts/npm-install.cmd\""
   },
   "repository": {
     "type": "git",

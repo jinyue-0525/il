@@ -157,6 +157,14 @@ fn setup(exe: &Path, method: &str) -> Result<()> {
         #[cfg(windows)]
         junction::create(&dest, path)?;
     }
+    if method == RELEASE {
+        ensure!(
+            exe.parent() == Some(store.join(CLI).as_path())
+                && store.join(CLI).join(".il-release").is_file(),
+            "{}",
+            msg::UNKNOWN_SOURCE
+        );
+    }
     if matches!(method, SOURCE | RELEASE) {
         update_path(exe, true)?
     }
@@ -235,6 +243,13 @@ fn update(exe: &Path, method: &str) -> Result<()> {
 }
 async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     let dir = data_directory();
+    let origin = dir.join(ORIGIN);
+    ensure!(
+        origin.is_file()
+            && serde_json::from_slice::<Value>(&fs::read(origin)?)?["path"] == json!(exe),
+        "{}",
+        msg::UNKNOWN_SOURCE
+    );
     daemon::all(true).await?;
     for path in skills()? {
         if fs::read_link(&path).is_ok_and(|s| s == dir.join("skill")) {
@@ -247,13 +262,17 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
     if matches!(method, RELEASE | SOURCE) {
         update_path(exe, false)?
     }
-    for path in [dir.join("skill"), install::packages()] {
+    for id in [install::JAVA, install::KOTLIN] {
+        install::remove_package(id).await?
+    }
+    for path in [
+        dir.join("skill"),
+        install::packages(),
+        install::managed_jdk(),
+    ] {
         if path.is_dir() {
             fs::remove_dir_all(path)?
         }
-    }
-    for id in [install::JAVA, install::KOTLIN] {
-        install::remove_package(id).await?
     }
     for path in [dir.join(ORIGIN), install::lombok()] {
         if path.is_file() {
@@ -274,7 +293,10 @@ async fn uninstall(exe: &Path, method: &str) -> Result<()> {
             fs::remove_file(exe)?;
             #[cfg(windows)]
             {
-                let _child=Process::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Wait-Process -Id $env:IL_PID -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $env:IL_EXE -Force"]).env("IL_PID",std::process::id().to_string()).env("IL_EXE",exe).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+                let previous =
+                    exe.with_file_name(format!("il.previous-{}.exe", std::process::id()));
+                fs::rename(exe, &previous)?;
+                let _child=Process::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Wait-Process -Id $env:IL_PID -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $env:IL_EXE -Force"]).env("IL_PID",std::process::id().to_string()).env("IL_EXE",previous).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
             }
         }
         _ => {}

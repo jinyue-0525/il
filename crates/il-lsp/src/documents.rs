@@ -291,6 +291,7 @@ impl Session {
         self.0.capabilities.write().published = true;
         let file = path(&self.map_uri(&report.uri, false)?)?;
         if let Some(doc) = self.0.documents.lock().get(&key(&file))
+            && (self.id() != protocol::PYRIGHT || report.version.is_some())
             && report.version.is_none_or(|version| version >= doc.version)
         {
             doc.report.send_replace(Some(report.diagnostics));
@@ -313,6 +314,9 @@ impl Session {
             Some(protocol::NONE | protocol::PULL)
         ) {
             bail!(Unsupported(Feature::Check.method().into()));
+        }
+        if self.id() == protocol::TYPESCRIPT && self.has_tsserver() {
+            return self.typescript_diagnostics(uri).await;
         }
         let mut reports = {
             let docs = self.0.documents.lock();

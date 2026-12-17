@@ -11,6 +11,7 @@ pub const CONTENT: &str = "workspace/textDocumentContent";
 pub const JDT: &str = "jdtls";
 pub const KOTLIN: &str = "kotlin-analyzer";
 pub const IDEA: &str = "jetbrains";
+pub const PYRIGHT: &str = "pyright";
 pub const TYPESCRIPT: &str = "typescript-language-server";
 pub const VUE: &str = "vue-language-server";
 pub const PUSH: &str = "push";

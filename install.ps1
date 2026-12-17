@@ -7,10 +7,13 @@
     $cli = Join-Path $store 'cli'
     $executable = Join-Path $cli 'il.exe'
     $managed = Join-Path $cli '.il-release'
-    $base = 'https://github.com/jinyue-0525/il/releases'
+    $repo = 'jinyue-0525/il'
+    $base = "https://github.com/$repo/releases"
     $release = "$base/latest/download"
     $marker = 'il-native-version.txt'
-    $archive = 'il-win32-x64.tar.gz'
+    $platform = 'win32-x64'
+    $mainMarker = Join-Path $cli '.il-main'
+    $main = $env:IL_CHANNEL -eq 'main' -or (-not $env:IL_CHANNEL -and (Test-Path -LiteralPath $mainMarker))
     $token = [guid]::NewGuid().ToString('N')
     $work = Join-Path $store $token
     $previous = Join-Path $cli "il.previous-$token.exe"
@@ -31,21 +34,38 @@
 
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     try {
-        try {
-            Get-IlReleaseAsset $marker
-        } catch {
-            throw "Native il release metadata unavailable. The legacy Node.js release cannot be installed by this installer. $_"
+        if ($main -and -not $env:IL_RELEASE_DIR) {
+            $api = "https://api.github.com/repos/$repo/actions"
+            $runs = Invoke-RestMethod -Uri "$api/workflows/release.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=1"
+            if (-not $runs.workflow_runs) { throw 'No successful native build on main' }
+            $run = $runs.workflow_runs[0].id
+            $assets = Invoke-RestMethod -Uri "$api/runs/$run/artifacts?name=$platform"
+            $asset = $assets.artifacts | Select-Object -First 1
+            if ($asset.expired -or $asset.digest -notlike 'sha256:*') {
+                throw "No current verified $platform artifact for build $run"
+            }
+            $archive = 'native.zip'
+            $bundle = Join-Path $work $archive
+            $digest = $asset.digest.Split(':')[1]
+            Invoke-WebRequest -UseBasicParsing -Uri "https://nightly.link/$repo/actions/artifacts/$($asset.id).zip" -OutFile $bundle
+        } else {
+            try {
+                Get-IlReleaseAsset $marker
+            } catch {
+                throw "Native il release metadata unavailable. The legacy Node.js release cannot be installed by this installer. $_"
+            }
+            $version = (Get-Content -LiteralPath (Join-Path $work $marker) -Raw).Trim()
+            $release = "$base/download/v$version"
+            $archive = "il-$platform.tar.gz"
+            Get-IlReleaseAsset $archive
+            Get-IlReleaseAsset "$archive.sha256"
+            $bundle = Join-Path $work $archive
+            $digest = (Get-Content -LiteralPath "$bundle.sha256" -Raw).Split(' ')[0]
         }
-        $version = (Get-Content -LiteralPath (Join-Path $work $marker) -Raw).Trim()
-        $release = "$base/download/v$version"
-        Get-IlReleaseAsset $archive
-        Get-IlReleaseAsset "$archive.sha256"
-        $bundle = Join-Path $work $archive
-        $digest = (Get-Content -LiteralPath "$bundle.sha256" -Raw).Split(' ')[0]
         if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $digest) {
             throw "SHA-256 mismatch for $archive"
         }
-        & "$env:SystemRoot\System32\tar.exe" -xzf $bundle -C $work il.exe
+        & "$env:SystemRoot\System32\tar.exe" -xf $bundle -C $work il.exe
         if ($LASTEXITCODE) { throw "Could not extract $archive" }
 
         New-Item -ItemType Directory -Path $cli -Force | Out-Null
@@ -62,6 +82,11 @@
                 Move-Item -LiteralPath $previous -Destination $executable -Force
             }
             throw
+        }
+        if ($main) {
+            New-Item -ItemType File -Path $mainMarker -Force | Out-Null
+        } elseif (Test-Path -LiteralPath $mainMarker) {
+            Remove-Item -LiteralPath $mainMarker
         }
         $env:Path = "$cli;" + $env:Path
     } finally {

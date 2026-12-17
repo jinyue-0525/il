@@ -54,7 +54,7 @@ impl Code {
             root: w.root.clone(),
             cfg: Config::read()?,
             index: Mutex::new(None),
-            pool: Pool::default(),
+            pool: Pool::new(&w.config_id),
             last: AtomicU64::new(crate::workspace::now()),
             active: AtomicUsize::new(0),
         })

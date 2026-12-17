@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 pub use catalog::update_registry;
 pub use jvm::{
     IDEA, IDEA_VERSION, JAVA, JAVA_VERSION, KOTLIN, KOTLIN_VERSION, LOMBOK_VERSION, idea_bundle,
-    idea_receipt, install_idea, lombok, runtime_jdk,
+    idea_receipt, install_idea, lombok, managed_jdk, runtime_jdk,
 };
 use serde::Serialize;
 use std::{collections::HashMap, fs, path::PathBuf};

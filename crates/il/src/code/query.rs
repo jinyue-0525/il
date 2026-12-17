@@ -306,6 +306,9 @@ impl Task<'_> {
         }
         let mut hits = merge(hits);
         if hits.is_empty() {
+            if command == Command::Source && point.is_some() {
+                bail!(Unsupported(msg::NO_RANGE.into()))
+            }
             report.status = State::Empty
         }
         let describe = |hit: &Hit| hit.describe(&self.root);

@@ -62,7 +62,7 @@ pub fn idea_bundle() -> PathBuf {
 pub fn idea_receipt() -> PathBuf {
     data_directory().join(IDEA_VERSION).join("accepted-eula")
 }
-fn managed_jdk() -> PathBuf {
+pub fn managed_jdk() -> PathBuf {
     data_directory().join(format!("temurin-{JDK_VERSION}-{JDK_BUILD}"))
 }
 fn compatible(home: &Path) -> bool {

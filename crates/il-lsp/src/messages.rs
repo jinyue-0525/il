@@ -23,4 +23,4 @@ pub const JAVA_CLASSPATH: &str = "JDT LS 源目录不在构建路径中，请检
 pub const KOTLIN_IMPORT: &str = "Kotlin 导入未完成";
 pub const IDEA_LICENSE: &str = "JetBrains 服务未授权";
 pub const IMPORT_FAILED: &str = "项目导入未完成";
-pub const PLUGIN_BLOCKED: &str = "托管服务已禁用安装目录外的插件";
+pub const PLUGIN_BLOCKED: &str = "托管 Vue 服务不加载项目配置指定的插件";

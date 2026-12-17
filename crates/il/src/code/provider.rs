@@ -246,8 +246,8 @@ pub async fn launch(
     if let Some(pkg) = &pkg {
         launch.command.splice(..1, pkg.command.iter().cloned());
         launch.env.clone_from(&pkg.env);
-        if matches!(s.id.as_str(), TS | VUE) {
-            launch.env.extend(il_lsp::web_env(&install::packages()));
+        if s.id == VUE || s.id == TS && p.languages.contains_key(VUE_LANG) {
+            il_lsp::check_plugins(&p.root)?;
         }
     }
     ensure!(!launch.command.is_empty(), "{}", msg::MISSING_COMMAND);

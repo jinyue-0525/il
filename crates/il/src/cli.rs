@@ -8,7 +8,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BUILD: &str = env!("IL_BUILD");
 pub const ENGINE: &str = env!("IL_ENGINE");
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const FAILURE: u8 = 2;
 pub const ATTENTION: u8 = 1;
 pub const APP: &str = "il";

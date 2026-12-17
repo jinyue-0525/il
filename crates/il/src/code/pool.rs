@@ -186,11 +186,17 @@ impl Slot {
 }
 
 type Key = (PathBuf, String);
-#[derive(Default)]
 pub struct Pool {
+    scope: String,
     slots: Mutex<HashMap<Key, Arc<Slot>>>,
 }
 impl Pool {
+    pub fn new(scope: &str) -> Self {
+        Self {
+            scope: scope.into(),
+            slots: Mutex::default(),
+        }
+    }
     fn list(&self) -> Vec<Arc<Slot>> {
         self.slots.lock().values().cloned().collect()
     }
@@ -200,7 +206,7 @@ impl Pool {
         if let Some(slot) = slots.get(&key) {
             return Ok(slot.clone());
         }
-        let id = hash(serde_json::to_vec(&json!([p.root, p.server]))?);
+        let id = hash(serde_json::to_vec(&json!([self.scope, p.root, p.server]))?);
         let slot = Arc::new(Slot {
             root: p.root.clone(),
             id: p.server.id.clone(),
@@ -246,6 +252,9 @@ impl Pool {
             return;
         }
         for slot in self.list() {
+            if slot.status.lock().phase == Phase::Stopped {
+                continue;
+            }
             let mut dirty = slot.dirty.lock();
             for c in changes.iter().filter(|c| c.file.starts_with(&slot.root)) {
                 dirty.insert(c.file.clone(), c.clone());
